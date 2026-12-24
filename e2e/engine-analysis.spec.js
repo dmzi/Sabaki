@@ -111,4 +111,67 @@ test.describe('Engine Analysis Integration', () => {
       await detachAndWait(page, [syncerId])
     }
   })
+
+  // https://github.com/SabakiHQ/Sabaki/issues/1154
+  test('a slow engine catches up with the current position', async ({page}) => {
+    await loadSgfAndWait(page, SGF)
+
+    const [syncerId] = await attachAndWaitForEngines(page, [
+      {
+        name: 'SlowEngine',
+        path: process.execPath,
+        args: `"${REPLAY_ENGINE}" --transcript "${TRANSCRIPT}" --analyze-command kata-analyze --delay 2000`,
+      },
+    ])
+
+    try {
+      await page.evaluate((id) => {
+        const s = window.__sabaki
+        const syncer = s.state.attachedEngineSyncers.find((x) => x.id === id)
+
+        window.__analyses = []
+        syncer.controller.on('command-sent', ({command}) => {
+          if (command.name === 'kata-analyze')
+            window.__analyses.push(command.args[0])
+        })
+
+        return s.startAnalysis(id)
+      }, syncerId)
+
+      // Each step is slower than game.navigation_analysis_delay, but faster than
+      // the engine
+      for (let i = 0; i < 3; i++) {
+        await page.evaluate(() => window.__sabaki.goStep(1))
+        await page.waitForTimeout(700)
+      }
+
+      const isShown = () => {
+        const {state} = window.__sabaki
+        return (
+          state.analysis != null &&
+          state.analysisTreePosition === state.treePosition
+        )
+      }
+
+      await page.waitForFunction(isShown, null, {timeout: 25000})
+      await page.waitForTimeout(1000)
+
+      // The engine was overtaken before it was ready for the first analysis, so
+      // only the one of the current position may ever have been sent
+      const {analyses, player, sign} = await page.evaluate(() => {
+        const s = window.__sabaki
+        return {
+          analyses: window.__analyses,
+          player: s.getPlayer(s.state.treePosition),
+          sign: s.state.analysis.sign,
+        }
+      })
+
+      expect(analyses).toEqual([player > 0 ? 'B' : 'W'])
+      expect(sign).toBe(player)
+    } finally {
+      await page.evaluate(() => window.__sabaki.stopAnalysis())
+      await detachAndWait(page, [syncerId])
+    }
+  })
 })

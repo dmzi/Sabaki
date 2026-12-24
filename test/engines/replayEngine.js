@@ -18,6 +18,9 @@
 //
 // Usage (args, parsed loosely):
 //   node replayEngine.js --transcript <path> [--analyze-command kata-analyze]
+//                        [--delay <ms>]
+//
+// --delay holds back all output, like an engine behind a slow connection.
 
 const {createInterface} = require('readline')
 const {readFileSync} = require('fs')
@@ -30,6 +33,7 @@ const opt = (name, fallback) => {
 
 const transcriptPath = opt('--transcript')
 const analyzeCommand = opt('--analyze-command', 'kata-analyze')
+const delay = +opt('--delay', 0)
 
 // Fail fast and loud on a missing/unreadable/empty transcript. Otherwise the
 // engine would just stream nothing, surfacing only as an opaque e2e timeout
@@ -75,7 +79,10 @@ const baseCommands = [
 ]
 const supported = [...new Set([...baseCommands, analyzeCommand])]
 
-const out = (s) => process.stdout.write(s)
+const out = (s) =>
+  delay > 0
+    ? setTimeout(() => process.stdout.write(s), delay)
+    : process.stdout.write(s)
 const ok = (content = '') => out(`= ${content}\n\n`)
 const err = (msg) => out(`? ${msg}\n\n`)
 
