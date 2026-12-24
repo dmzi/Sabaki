@@ -20,6 +20,11 @@ module.exports = defineConfig({
       dependencies: ['smoke'],
     },
     {
+      name: 'engine-websocket',
+      testMatch: /engine-websocket\.spec\.js/,
+      dependencies: ['smoke'],
+    },
+    {
       name: 'move-numbers',
       testMatch: /move-numbers\.spec\.js/,
       dependencies: ['smoke'],

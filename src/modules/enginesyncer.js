@@ -12,6 +12,8 @@ import i18n from '../i18n.js'
 import {getBoard, getRootProperty} from './gametree.js'
 import {equals} from './helper.js'
 import {parseAnalysis, summarizeAnalysis} from './analysis.js'
+import {isWebSocketUrl} from './utils.js'
+import WebSocketController from './websocketcontroller.js'
 
 const t = i18n.context('EngineSyncer')
 const setting = {
@@ -22,11 +24,33 @@ const alpha = 'ABCDEFGHJKLMNOPQRSTUVWXYZ'
 const quitTimeout = setting.get('gtp.engine_quit_timeout')
 const stderrBufferSize = 10
 
+function createProcessController({path, args}) {
+  let absolutePath = resolve(path)
+  let executePath = existsSync(absolutePath) ? absolutePath : path
+  let executeArgs = [...argvsplit(args)]
+
+  // In a Flatpak sandbox, host engine binaries can't be run directly; route
+  // them through flatpak-spawn --host, preserving the working directory.
+  if (process.env.FLATPAK_ID != null) {
+    executeArgs = [
+      '--host',
+      `--directory=${dirname(absolutePath)}`,
+      executePath,
+      ...executeArgs,
+    ]
+    executePath = 'flatpak-spawn'
+  }
+
+  return new Controller(executePath, executeArgs, {
+    cwd: dirname(absolutePath),
+  })
+}
+
 export default class EngineSyncer extends EventEmitter {
   constructor(engine) {
     super()
 
-    let {path, args, commands} = engine
+    let {path, commands} = engine
 
     this._busy = false
     this._suspended = true
@@ -40,25 +64,9 @@ export default class EngineSyncer extends EventEmitter {
     this.commands = []
     this.treePosition = null
 
-    let absolutePath = resolve(path)
-    let executePath = existsSync(absolutePath) ? absolutePath : path
-    let executeArgs = [...argvsplit(args)]
-
-    // In a Flatpak sandbox, host engine binaries can't be run directly; route
-    // them through flatpak-spawn --host, preserving the working directory.
-    if (process.env.FLATPAK_ID != null) {
-      executeArgs = [
-        '--host',
-        `--directory=${dirname(absolutePath)}`,
-        executePath,
-        ...executeArgs,
-      ]
-      executePath = 'flatpak-spawn'
-    }
-
-    this.controller = new Controller(executePath, executeArgs, {
-      cwd: dirname(absolutePath),
-    })
+    this.controller = isWebSocketUrl(path)
+      ? new WebSocketController(path)
+      : createProcessController(engine)
 
     this.stateTracker = new ControllerStateTracker(this.controller)
 
@@ -239,9 +247,15 @@ export default class EngineSyncer extends EventEmitter {
               )
         : error.code === 'ENOENT'
           ? t('Could not find the engine executable.')
-          : error.code === 'EACCES' || error.code === 'EISDIR'
-            ? t('The engine executable cannot be run.')
-            : error.message
+          : error.code === 'CONNECTION_FAILED'
+            ? t('Could not connect to the engine server.')
+            : error.code === 'CONNECTION_LOST'
+              ? t('The connection to the engine server was lost.')
+              : error.code === 'NO_ANSWER'
+                ? t('The engine server did not answer like a KataGo engine.')
+                : error.code === 'EACCES' || error.code === 'EISDIR'
+                  ? t('The engine executable cannot be run.')
+                  : error.message
 
     // Engines often sign off with a usage block or a blank line, so quote back
     // the last line that actually says something.
@@ -428,6 +442,10 @@ export default class EngineSyncer extends EventEmitter {
       throw new Error(
         t('Current board arrangement can’t be recreated on the GTP engine.'),
       )
+    }
+
+    if (this.controller instanceof WebSocketController) {
+      this.controller.setGameRules(getRootProperty(tree, 'RU', ''))
     }
 
     try {

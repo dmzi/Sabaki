@@ -1,0 +1,251 @@
+import assert from 'assert'
+
+import AnalysisEngineAdapter, {
+  maxAnalysisVisits,
+  parseRules,
+} from '../src/modules/analysisengineadapter.js'
+
+function createAdapter() {
+  let sent = []
+  let logs = []
+  let output = ''
+  let adapter = new AnalysisEngineAdapter({
+    version: '1.18.0',
+    send: (line) => sent.push(JSON.parse(line)),
+    write: (text) => (output += text),
+    log: (text) => logs.push(text),
+  })
+
+  return {
+    adapter,
+    sent,
+    logs,
+    // Returns the output since the last call
+    run: (...lines) => {
+      lines.forEach((line) => adapter.receiveCommand(line))
+      let result = output
+      output = ''
+      return result
+    },
+    answer: (message) =>
+      adapter.receiveMessage({
+        id: sent.filter((x) => x.action == null).pop().id,
+        ...message,
+      }),
+  }
+}
+
+let moveInfo = (move, order = 0) => ({
+  move,
+  order,
+  visits: 12,
+  winrate: 0.25,
+  scoreLead: -3.5,
+  prior: 1e-9,
+  lcb: 0.2,
+  pv: [move, 'D4'],
+})
+
+describe('AnalysisEngineAdapter', () => {
+  it('answers administrative commands', () => {
+    let {run} = createAdapter()
+
+    assert.strictEqual(run('protocol_version'), '= 2\n\n')
+    assert.strictEqual(run('7 name'), '=7 KataGo\n\n')
+    assert.strictEqual(run('version'), '= 1.18.0\n\n')
+    assert.strictEqual(run('known_command genmove'), '= true\n\n')
+    assert.strictEqual(run('known_command toString'), '= false\n\n')
+    assert.strictEqual(run('toString'), '? unknown command\n\n')
+    assert.ok(run('list_commands').includes('\nkata-analyze\n'))
+  })
+
+  it('sends the whole position with every query', () => {
+    let {run, sent} = createAdapter()
+
+    run('boardsize 9', 'komi 5.5', 'set_free_handicap C3 G7')
+    run('play W e5', 'play B D4', 'play W pass', 'undo', 'kata-analyze W 50')
+
+    let [query] = sent
+    assert.deepStrictEqual(query.initialStones, [
+      ['B', 'C3'],
+      ['B', 'G7'],
+    ])
+    assert.deepStrictEqual(query.moves, [
+      ['W', 'E5'],
+      ['B', 'D4'],
+    ])
+    assert.strictEqual(query.komi, 5.5)
+    assert.strictEqual(query.boardXSize, 9)
+    assert.strictEqual(query.boardYSize, 9)
+    assert.strictEqual(query.rules, 'chinese')
+    assert.strictEqual(query.reportDuringSearchEvery, 0.5)
+    assert.strictEqual(query.maxVisits, maxAnalysisVisits)
+    assert.strictEqual(
+      query.overrideSettings.reportAnalysisWinratesAs,
+      'SIDETOMOVE',
+    )
+  })
+
+  it('states the player explicitly if there are no moves', () => {
+    let {run, sent} = createAdapter()
+
+    run('kata-analyze W 50')
+    assert.strictEqual(sent[0].initialPlayer, 'W')
+  })
+
+  it('falls back to the stones on the board if the same player moves again', () => {
+    let {run, sent} = createAdapter()
+
+    // White captures A9, then it's White's turn again
+    run('boardsize 9', 'play B A9', 'play W B9', 'play B E5', 'play W A8')
+    run('kata-analyze W 50')
+
+    assert.deepStrictEqual(sent[0].moves, [])
+    assert.strictEqual(sent[0].initialPlayer, 'W')
+    assert.deepStrictEqual(
+      new Set(sent[0].initialStones.map((x) => x.join(' '))),
+      new Set(['W B9', 'B E5', 'W A8']),
+    )
+  })
+
+  it('streams analysis until the next command', () => {
+    let {run, sent, answer} = createAdapter()
+
+    assert.strictEqual(run('kata-analyze B 50'), '')
+    answer({isDuringSearch: true, moveInfos: [moveInfo('Q16')]})
+    assert.strictEqual(
+      run(),
+      '=\ninfo move Q16 visits 12 winrate 0.250000 scoreLead -3.500000 ' +
+        'prior 0.000000 lcb 0.200000 order 0 pv Q16 D4\n',
+    )
+
+    // Reaching the visit limit doesn't end the response
+    answer({isDuringSearch: false, moveInfos: [moveInfo('Q16')]})
+    assert.ok(run().startsWith('info '))
+
+    assert.strictEqual(run('name'), '\n= KataGo\n\n')
+    assert.strictEqual(sent[1].action, 'terminate')
+    assert.strictEqual(sent[1].terminateId, sent[0].id)
+
+    // The engine still reports the result of the terminated query
+    answer({isDuringSearch: false, moveInfos: [moveInfo('Q16')]})
+    assert.strictEqual(run(), '')
+  })
+
+  it('closes an analysis that is interrupted before its first result', () => {
+    let {run} = createAdapter()
+
+    run('kata-analyze B 50')
+    assert.strictEqual(run('name'), '=\n\n= KataGo\n\n')
+  })
+
+  it('generates moves and keeps later commands waiting', () => {
+    let {run, sent, answer} = createAdapter()
+
+    assert.strictEqual(run('genmove B', 'name'), '')
+    assert.ok(!('maxVisits' in sent[0]))
+    assert.ok(!('reportDuringSearchEvery' in sent[0]))
+
+    answer({
+      isDuringSearch: false,
+      moveInfos: [moveInfo('D4', 1), moveInfo('Q16', 0)],
+    })
+    assert.strictEqual(run(), '= Q16\n\n= KataGo\n\n')
+
+    run('genmove W')
+    assert.deepStrictEqual(sent[1].moves, [['B', 'Q16']])
+  })
+
+  it('streams analysis while generating a move', () => {
+    let {run, answer} = createAdapter()
+
+    run('kata-genmove_analyze B 50')
+    answer({isDuringSearch: true, moveInfos: [moveInfo('D4')]})
+    answer({isDuringSearch: false, moveInfos: [moveInfo('Q16')]})
+
+    let lines = run().split('\n')
+    assert.strictEqual(lines[0], '=')
+    assert.ok(lines[1].startsWith('info move D4'))
+    assert.ok(lines[2].startsWith('info move Q16'))
+    assert.deepStrictEqual(lines.slice(3), ['play Q16', '', ''])
+  })
+
+  it('applies limits only to generated moves', () => {
+    let {run, sent, answer} = createAdapter()
+
+    run('kata-set-param maxVisits 20', 'kata-set-param cpuctExploration 2')
+    run('genmove B')
+    answer({isDuringSearch: false, moveInfos: [moveInfo('Q16')]})
+    run('kata-analyze W 50')
+
+    assert.strictEqual(sent[0].maxVisits, 20)
+    assert.strictEqual(sent[0].overrideSettings.cpuctExploration, '2')
+    assert.ok(!('maxVisits' in sent[0].overrideSettings))
+    assert.strictEqual(sent[1].maxVisits, maxAnalysisVisits)
+
+    assert.ok(run('kata-set-param maxVisits none').includes('? invalid value'))
+  })
+
+  it('prefers explicit rules over those of the game', () => {
+    let {adapter, run, sent} = createAdapter()
+
+    adapter.setGameRules('Japanese')
+    run('kata-analyze B 50', 'kata-set-rules tromp-taylor', 'kata-analyze B 50')
+
+    let queries = sent.filter((x) => x.action == null)
+    assert.deepStrictEqual(
+      queries.map((x) => x.rules),
+      ['japanese', 'tromp-taylor'],
+    )
+  })
+
+  it('reports errors and logs every warning once', () => {
+    let {run, answer, logs} = createAdapter()
+
+    run('genmove B', 'name')
+    answer({field: 'rules', warning: 'odd'})
+    answer({field: 'rules', warning: 'odd'})
+    answer({field: 'moves', error: 'Illegal move 0: Q16'})
+
+    assert.deepStrictEqual(logs, ['rules: odd'])
+    assert.strictEqual(run(), '? moves: Illegal move 0: Q16\n\n= KataGo\n\n')
+  })
+
+  it('ignores the queries of others on a shared server', () => {
+    let {adapter, run, logs} = createAdapter()
+
+    run('genmove B')
+    adapter.receiveMessage({id: 'x', moveInfos: [moveInfo('A1')]})
+    adapter.receiveMessage({id: 'x', error: 'oops'})
+
+    assert.strictEqual(run(), '')
+    assert.deepStrictEqual(logs, [])
+  })
+
+  it('rejects invalid positions like a GTP engine', () => {
+    let {run} = createAdapter()
+
+    assert.strictEqual(run('komi 3.75'), '? unacceptable komi\n\n')
+    assert.strictEqual(run('boardsize 99'), '? unacceptable size\n\n')
+    assert.strictEqual(run('undo'), '? cannot undo\n\n')
+  })
+
+  it('terminates its query on close', () => {
+    let {adapter, run, sent} = createAdapter()
+
+    run('kata-analyze B 50')
+    adapter.close()
+    assert.strictEqual(sent[1].terminateId, sent[0].id)
+  })
+})
+
+describe('parseRules', () => {
+  it('understands common SGF values', () => {
+    assert.strictEqual(parseRules('Japanese'), 'japanese')
+    assert.strictEqual(parseRules('Chinese'), 'chinese')
+    assert.strictEqual(parseRules('AGA'), 'aga')
+    assert.strictEqual(parseRules('NZ'), 'new-zealand')
+    assert.strictEqual(parseRules('GOE'), null)
+    assert.strictEqual(parseRules(null), null)
+  })
+})

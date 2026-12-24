@@ -5,6 +5,7 @@ import sgf from '@sabaki/sgf'
 import {
   cycleAreaValue,
   getAnalysisValue,
+  isWebSocketUrl,
   isWebUrl,
   markupCleanupProperties,
 } from '../src/modules/utils.js'
@@ -139,5 +140,24 @@ describe('getAnalysisValue', () => {
         [60, 1.5],
       ],
     )
+  })
+})
+
+describe('isWebSocketUrl', () => {
+  it('recognizes ws:// and wss:// URLs', () => {
+    assert.ok(isWebSocketUrl('ws://server:8080'))
+    assert.ok(isWebSocketUrl(' WSS://server/path?token=x'))
+  })
+
+  it('rejects paths and other URLs', () => {
+    for (let input of [
+      '/usr/bin/katago',
+      'C:\\ws\\a.exe',
+      'http://a',
+      '',
+      null,
+    ]) {
+      assert.ok(!isWebSocketUrl(input))
+    }
   })
 })

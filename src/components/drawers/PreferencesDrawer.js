@@ -15,7 +15,7 @@ import {
   noop,
   isWritableDirectory,
 } from '../../modules/helper.js'
-import {isWebUrl} from '../../modules/utils.js'
+import {isWebUrl, isWebSocketUrl} from '../../modules/utils.js'
 import * as gtplogger from '../../modules/gtplogger.js'
 import Drawer from './Drawer.js'
 
@@ -693,26 +693,27 @@ class EngineItem extends Component {
         h('input', {
           type: 'text',
           placeholder: t(
-            'Path (e.g., /path/to/engine or C:\\path\\to\\engine.exe)',
+            'Path or URL (e.g., /path/to/engine, C:\\path\\to\\engine.exe or ws://server:port)',
           ),
           value: path || '',
           name: 'path',
           onChange: this.handleChange,
         }),
       ),
-      h(
-        'p',
-        {},
-        h('input', {
-          type: 'text',
-          placeholder: t(
-            'Optional arguments (e.g., -param1 value1 -param2 value2)',
-          ),
-          value: args || '',
-          name: 'args',
-          onChange: this.handleChange,
-        }),
-      ),
+      !isWebSocketUrl(path) &&
+        h(
+          'p',
+          {},
+          h('input', {
+            type: 'text',
+            placeholder: t(
+              'Optional arguments (e.g., -param1 value1 -param2 value2)',
+            ),
+            value: args || '',
+            name: 'args',
+            onChange: this.handleChange,
+          }),
+        ),
       h(
         'p',
         {},

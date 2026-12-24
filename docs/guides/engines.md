@@ -46,3 +46,32 @@ List of this parameters can be found in engine documentation.
   level of expert players.
 
   Arguments: None
+
+## Engines on a server
+
+KataGo doesn't have to run on the same computer as Sabaki. If a server makes it
+available through a WebSocket, enter its URL instead of a path when adding an
+engine, e.g. `ws://my-server:8080` or `wss://example.com/katago`. Afterwards,
+you can use it like any other engine.
+
+The server has to pass on every message to the standard input of KataGo, and
+every line of its standard output as a message. Tools like
+[websocketd](https://github.com/joewalnes/websocketd) do exactly that. Sabaki
+automatically detects in which mode KataGo is running:
+
+- `katago analysis`, the JSON-based
+  [analysis engine](https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md),
+  which may be shared by several clients
+- `katago gtp`, as used for local engines
+
+For the analysis engine, Sabaki translates between GTP and JSON. Keep in mind:
+
+- KataGo thinks about a move until it reaches the `maxVisits` set in the config
+  of the server. Use the initial commands to override this, e.g.
+  `kata-set-param maxVisits 1000`. Other search parameters can be set likewise.
+- The rules are taken from the game information, with Chinese rules as a
+  fallback. You can choose rules explicitly, e.g. `kata-set-rules japanese`.
+- KataGo never resigns in this mode.
+
+`ws://` connections are neither encrypted nor authenticated. Only use them in a
+network you trust, such as a VPN.

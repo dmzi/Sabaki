@@ -96,6 +96,10 @@ export function isWebUrl(url) {
   }
 }
 
+export function isWebSocketUrl(url) {
+  return /^wss?:\/\//i.test((url || '').trim())
+}
+
 export function getScore(board, areaMap, {komi = 0, handicap = 0} = {}) {
   let score = {
     area: [0, 0],

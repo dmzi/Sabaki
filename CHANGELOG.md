@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- KataGo can be used on a server through a WebSocket: enter a `ws://` or
+  `wss://` URL as engine path. Both its JSON analysis engine and GTP are
+  supported.
+
+### Fixed
+
+- Analysis no longer gets stuck on an old position when a slow engine is
+  overtaken by several moves
+  ([#1154](https://github.com/SabakiHQ/Sabaki/issues/1154)).
+
 ## [Sabaki v0.60.3][v0.60.3] (2026-12-04)
 
 The first stable release since v0.60.0, so it also includes everything from the
