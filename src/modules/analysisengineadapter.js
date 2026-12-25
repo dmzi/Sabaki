@@ -28,6 +28,9 @@ export const maxAnalysisVisits = 100000
 // Enough to decide reliably whether to pass, more don't make it play stronger.
 const humanMaxVisits = 100
 
+// Playing and live analysis come first
+const gameAnalysisPriority = -10
+
 const defaultRules = 'chinese'
 const defaultInterval = 100
 
@@ -94,6 +97,7 @@ export default class AnalysisEngineAdapter {
     this._counter = 0
     this._queue = []
     this._query = null
+    this._gameQueries = new Map()
     this._warnings = new Set()
 
     this._boardsize = [19, 19]
@@ -105,6 +109,7 @@ export default class AnalysisEngineAdapter {
     this._humanProfileError = null
     this._allowResignation = true
     this._evaluations = []
+    this._endGameAnalysis = null
     this._rules = null
     this._gameRules = null
 
@@ -151,6 +156,7 @@ export default class AnalysisEngineAdapter {
     let {id, error, warning, field, action} = message
     let query = this._query
     let isCurrent = query != null && id === query.id
+    let gameQuery = this._gameQueries.get(id)
 
     if (id != null && !`${id}`.startsWith(this._idPrefix)) {
       // Belongs to someone else sharing the server
@@ -159,6 +165,8 @@ export default class AnalysisEngineAdapter {
       let text = [field, warning].filter((x) => x != null).join(': ')
       if (!this._warnings.has(text)) this.log(text)
       this._warnings.add(text)
+    } else if (gameQuery != null) {
+      gameQuery(message)
     } else if (error != null) {
       let text = [field, error].filter((x) => x != null).join(': ')
 
@@ -175,6 +183,92 @@ export default class AnalysisEngineAdapter {
 
     this._query = null
     this._queue = []
+    this._cancelGameAnalysis()
+  }
+
+  // Evaluates many positions independently of any GTP commands. Takes segments
+  // as returned by `getGameSegments`. `onResult` is called with the ids belonging
+  // to a position and its evaluation from Black's perspective, in no particular
+  // order. In the end, `onEnd` is called, unless the returned function has been
+  // called to cancel the analysis.
+  analyzeGame(
+    segments,
+    {komi, rules, boardsize, maxVisits},
+    {onResult, onEnd = () => {}},
+  ) {
+    this._cancelGameAnalysis()
+
+    let queryIds = []
+    let cancel = () => {
+      for (let id of queryIds) {
+        if (!this._gameQueries.delete(id)) continue
+        this._terminate(id)
+      }
+    }
+    let end = (error) => {
+      cancel()
+      this._endGameAnalysis = null
+      onEnd(error)
+    }
+
+    this._endGameAnalysis = end
+
+    let queries = segments.map(
+      ({initialStones, initialPlayer, moves, turns}) => {
+        let id = `${this._idPrefix}-${++this._counter}`
+        let openTurns = new Set(turns.keys())
+
+        queryIds.push(id)
+        this._gameQueries.set(id, (message) => {
+          let {field, error, turnNumber, isDuringSearch, rootInfo} = message
+
+          if (error != null) {
+            return end(
+              new Error([field, error].filter((x) => x != null).join(': ')),
+            )
+          } else if (isDuringSearch || !openTurns.delete(turnNumber)) {
+            return
+          }
+
+          // There are no values if the search was stopped before it began
+          if (rootInfo != null && !message.noResults) {
+            onResult(turns[turnNumber], {
+              winrate: rootInfo.winrate * 100,
+              scoreLead: rootInfo.scoreLead,
+            })
+          }
+
+          if (openTurns.size === 0) this._gameQueries.delete(id)
+          if (queryIds.every((id) => !this._gameQueries.has(id))) end(null)
+        })
+
+        return {
+          id,
+          initialStones,
+          initialPlayer,
+          moves,
+          analyzeTurns: [...turns.keys()],
+          rules: this._rules || parseRules(rules) || defaultRules,
+          komi,
+          boardXSize: boardsize[0],
+          boardYSize: boardsize[1],
+          maxVisits,
+          priority: gameAnalysisPriority,
+          overrideSettings: {reportAnalysisWinratesAs: 'BLACK'},
+        }
+      },
+    )
+
+    for (let query of queries) this.send(JSON.stringify(query))
+
+    return () => {
+      cancel()
+      if (this._endGameAnalysis === end) this._endGameAnalysis = null
+    }
+  }
+
+  _cancelGameAnalysis() {
+    if (this._endGameAnalysis != null) this._endGameAnalysis(null)
   }
 
   _processQueue() {
@@ -570,12 +664,12 @@ export default class AnalysisEngineAdapter {
     this._query = null
   }
 
-  _terminate() {
+  _terminate(id = this._query.id) {
     this.send(
       JSON.stringify({
-        id: `${this._query.id}-terminate`,
+        id: `${id}-terminate`,
         action: 'terminate',
-        terminateId: this._query.id,
+        terminateId: id,
       }),
     )
   }

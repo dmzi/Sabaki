@@ -175,4 +175,118 @@ test.describe('WebSocket Engines', () => {
     jsonServer.close()
     gtpServer.close()
   })
+
+  test.describe('whole game analysis', () => {
+    const getValues = (page) =>
+      page.evaluate(() => {
+        const {gameTrees, gameIndex} = window.__sabaki.state
+        return [...gameTrees[gameIndex].listNodes()].map(({data}) => [
+          data.SBKV && data.SBKV[0],
+          data.SBKS && data.SBKS[0],
+        ])
+      })
+
+    const createSgf = (moveCount) =>
+      '(;GM[1]FF[4]SZ[19]KM[6.5]' +
+      [...Array(moveCount)]
+        .map((_, i) => {
+          const [x, y] = [i % 19, 2 * Math.floor(i / 19)]
+          const vertex = String.fromCharCode(97 + x, 97 + y)
+          return `;${i % 2 === 0 ? 'B' : 'W'}[${vertex}]`
+        })
+        .join('') +
+      ')'
+
+    test.beforeEach(({page}) =>
+      page.evaluate(() => window.__sabaki.setState({showGameGraph: true})),
+    )
+
+    test('evaluates every position', async ({page}) => {
+      const server = await createServer({turnDelay: 30})
+      await loadSgfStringAndWait(page, createSgf(60))
+      const button = page.locator('#winrategraph .analyze-game')
+      await expect(button).toHaveCount(0)
+      const [syncerId] = await attachAndWaitForEngines(page, [
+        {name: 'Remote', path: server.url, args: '', commands: ''},
+      ])
+
+      await button.click()
+      await expect(page.locator('#winrategraph .game-analysis')).toContainText(
+        '/ 61',
+      )
+
+      // Navigating and undoing something doesn't get in its way
+      await page.evaluate(async () => {
+        const s = window.__sabaki
+        const wait = () => new Promise((resolve) => setTimeout(resolve, 600))
+        await wait()
+        s.goStep(5)
+        s.makeMove([18, 18])
+        await wait()
+        s.undo()
+
+        if (s.state.gameAnalysis == null) throw new Error('Already finished')
+      })
+      const position = await page.evaluate(
+        () => window.__sabaki.state.treePosition,
+      )
+
+      await expect(button).toBeVisible({timeout: 10000})
+      await page.screenshot({path: process.env.SHOT || 'test-results/x.png'})
+      const expected = [...Array(61)].map((_, i) => [
+        `${+(50 + i / 10).toFixed(1)}`,
+        `${i / 10}`,
+      ])
+      expect(await getValues(page)).toEqual(expected)
+      expect(
+        await page.evaluate(() => window.__sabaki.state.treePosition),
+      ).toBe(position)
+
+      // Results aren't a step in the history, and stay when undoing older ones
+      await page.evaluate(() => window.__sabaki.undo())
+      expect(await getValues(page)).toEqual(expected)
+
+      const query = server.received.find((x) => x.analyzeTurns != null)
+      expect(query.moves.length).toBe(60)
+      expect(query.maxVisits).toBe(100)
+
+      await detachAndWait(page, [syncerId])
+      server.close()
+    })
+
+    test('can be stopped', async ({page}) => {
+      const slowServer = await createServer({turnDelay: 50})
+      await loadSgfStringAndWait(page, createSgf(100))
+      const [syncerId] = await attachAndWaitForEngines(page, [
+        {name: 'Slow', path: slowServer.url, args: '', commands: ''},
+      ])
+      const count = async () =>
+        (await getValues(page)).filter(([x]) => x != null).length
+
+      await page.locator('#winrategraph .analyze-game').click()
+      await expect.poll(count).toBeGreaterThan(0)
+      await page.locator('#winrategraph .game-analysis a').click()
+      await expect(page.locator('#winrategraph .game-analysis')).toHaveCount(0)
+
+      const evaluated = await count()
+      expect(evaluated).toBeLessThan(101)
+
+      const query = slowServer.received.find((x) => x.analyzeTurns != null)
+      await expect
+        .poll(() => slowServer.received[slowServer.received.length - 1])
+        .toMatchObject({action: 'terminate', terminateId: query.id})
+      await page.waitForTimeout(400)
+      expect(await count()).toBe(evaluated)
+
+      // It ends on its own if the connection is lost
+      await page.locator('#winrategraph .analyze-game').click()
+      await expect(page.locator('#winrategraph .game-analysis')).toHaveCount(1)
+      slowServer.disconnectClients()
+      await expect(page.locator('#winrategraph .game-analysis')).toHaveCount(0)
+      expect(await count()).toBeGreaterThanOrEqual(evaluated)
+
+      await detachAndWait(page, [syncerId])
+      slowServer.close()
+    })
+  })
 })

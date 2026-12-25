@@ -448,6 +448,31 @@ header {
     background: #FF3B30;
     color: white;
   }
+  #winrategraph a {
+    display: flex;
+    opacity: .6;
+  }
+  #winrategraph a:hover, #winrategraph a:focus {
+    opacity: 1;
+  }
+  #winrategraph a img {
+    filter: invert(100%);
+  }
+  #winrategraph .analyze-game {
+    margin-left: .7rem;
+  }
+  #winrategraph .game-analysis {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: .1rem .5rem;
+    background: rgba(24, 24, 24, .8);
+  }
+  #winrategraph .game-analysis a {
+    margin-left: .5rem;
+  }
   #winrategraph .graph {
     position: relative;
     overflow: hidden;
@@ -1004,6 +1029,13 @@ header {
   #preferences .gtpconsolelog .path-input-item {
     flex-grow: 1;
     margin-left: 10px;
+  }
+  #preferences .game-analysis-visits {
+    margin-bottom: .5rem;
+  }
+  #preferences .game-analysis-visits input {
+    margin-left: 10px;
+    width: 6em;
 }
 
 #cleanmarkup form {
@@ -1177,7 +1209,7 @@ header {
     overflow: auto;
   }
   .engines-list {
-    height: 18em;
+    height: 15em;
   }
   .engines-list ul {
     margin: 0 !important;

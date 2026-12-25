@@ -11,6 +11,7 @@ import {parseCompressedVertices} from '@sabaki/sgf'
 import i18n from '../i18n.js'
 import {getBoard, getRootProperty} from './gametree.js'
 import {equals} from './helper.js'
+import {getGameSegments} from './gameanalysis.js'
 import {getHumanProfile} from './humanplay.js'
 import {parseAnalysis, summarizeAnalysis} from './analysis.js'
 import {isWebSocketUrl} from './utils.js'
@@ -286,6 +287,31 @@ export default class EngineSyncer extends EventEmitter {
       this.error = t(
         'The chosen strength has no effect, because the server runs KataGo in GTP mode without a config for human-like play.',
       )
+    }
+  }
+
+  get canAnalyzeGames() {
+    return this.controller.mode === 'json'
+  }
+
+  // Evaluates all given nodes, which have to be consecutive and start with the
+  // root. Returns the number of positions and a function to cancel the analysis.
+  analyzeGame(tree, nodes, maxVisits, callbacks) {
+    let {width, height} = getBoard(tree, tree.root.id)
+    let segments = getGameSegments(tree, nodes)
+
+    return {
+      total: segments.reduce((sum, {turns}) => sum + turns.length, 0),
+      cancel: this.controller.analyzeGame(
+        segments,
+        {
+          komi: +getRootProperty(tree, 'KM', 0),
+          rules: getRootProperty(tree, 'RU', ''),
+          boardsize: [width, height],
+          maxVisits,
+        },
+        callbacks,
+      ),
     }
   }
 

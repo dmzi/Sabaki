@@ -74,6 +74,17 @@ For the analysis engine, Sabaki translates between GTP and JSON. Keep in mind:
 - KataGo resigns when it has been hopelessly behind for several turns, like in
   GTP mode. Turn this off with `kata-set-param allowResignation false`.
 
+### Analyzing a whole game
+
+Choose _Engines_ > _Analyze Whole Game_, or click the button at the top of the
+winrate graph, to let KataGo evaluate every position of the current variation at
+once. You can move around and edit the game in the meantime. Click the cross
+next to the progress to stop, everything evaluated so far is kept.
+
+This isn't available in GTP mode. The number of visits per move can be changed
+in the engine settings. Playing and analyzing the current position take
+precedence over it.
+
 ### Playing against a human-like opponent
 
 If the server has loaded KataGo's

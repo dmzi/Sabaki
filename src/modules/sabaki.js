@@ -23,6 +23,7 @@ import {getAnalysisValue} from './utils.js'
 
 deadstones.useFetch('./node_modules/@sabaki/deadstones/wasm/deadstones_bg.wasm')
 
+const gameAnalysisFlushInterval = 300
 const setting = {
   get: (key) => window.sabaki.setting.get(key),
   set: (key, value) => {
@@ -108,6 +109,7 @@ class Sabaki extends EventEmitter {
       engineGameOngoing: null,
       analysisTreePosition: null,
       analysis: null,
+      gameAnalysis: null,
 
       // Drawers
 
@@ -189,6 +191,8 @@ class Sabaki extends EventEmitter {
     this.treeHash = this.generateTreeHash()
     this.historyPointer = 0
     this.history = []
+    this.gameAnalysisJob = null
+    this.gameEvaluations = new Map()
     this.recordHistory()
 
     // Bind state to settings
@@ -286,6 +290,17 @@ class Sabaki extends EventEmitter {
       get analyzingEngineSyncer() {
         return state.attachedEngineSyncers.find(
           (syncer) => syncer.id === state.analyzingEngineSyncerId,
+        )
+      },
+      get gameAnalysisEngineSyncer() {
+        // Prefer the one that is already in use for analysis
+        let syncers = state.attachedEngineSyncers.filter(
+          (syncer) => syncer.canAnalyzeGames,
+        )
+        return (
+          syncers.find((x) => x.id === state.analyzingEngineSyncerId) ||
+          syncers.find((x) => x.id === self.lastAnalyzingEngineSyncerId) ||
+          syncers[0]
         )
       },
       get winrateData() {
@@ -479,7 +494,27 @@ class Sabaki extends EventEmitter {
     }
   }
 
+  // Game analysis isn't an undoable step of its own, so evaluations have to be
+  // added to entries that are older than them.
+  updateHistoryEntry(entry) {
+    entry.gameTrees = entry.gameTrees.map((tree) => {
+      let evaluations = this.gameEvaluations.get(tree.root.id)
+      if (evaluations == null) return tree
+
+      return tree.mutate((draft) => {
+        for (let [id, {properties, timestamp}] of evaluations) {
+          if (timestamp <= entry.timestamp) continue
+
+          for (let property in properties) {
+            draft.updateProperty(id, property, properties[property])
+          }
+        }
+      })
+    })
+  }
+
   clearHistory() {
+    this.gameEvaluations = new Map()
     this.history = []
     this.recordHistory()
   }
@@ -487,6 +522,8 @@ class Sabaki extends EventEmitter {
   checkoutHistory(historyPointer) {
     let entry = this.history[historyPointer]
     if (entry == null) return
+
+    this.updateHistoryEntry(entry)
 
     let gameTree = entry.gameTrees[entry.gameIndex]
 
@@ -692,6 +729,7 @@ class Sabaki extends EventEmitter {
     await helper.wait(setting.get('app.loadgame_delay'))
 
     if (gameTrees.length > 0) {
+      this.stopGameAnalysis()
       this.setState({
         representedFilename: null,
         gameIndex: 0,
@@ -2002,6 +2040,9 @@ class Sabaki extends EventEmitter {
         })
       })
 
+      // Whether an engine can analyze games is only known after connecting
+      syncer.controller.on('mode-changed', () => this.setState({}))
+
       syncer.on('error-changed', () => {
         if (syncer.error == null) return
 
@@ -2375,6 +2416,137 @@ class Sabaki extends EventEmitter {
       analysis: null,
       analysisTreePosition: null,
       analyzingEngineSyncerId: null,
+    })
+  }
+
+  async startGameAnalysis() {
+    let t = i18n.context('sabaki.engine')
+    let {gameTree, gameAnalysisEngineSyncer: syncer} = this.inferredState
+
+    if (syncer == null) {
+      await dialog.showMessageBox(
+        t(
+          'Analyzing the whole game requires an attached engine on a server that runs KataGo as an analysis engine.',
+        ),
+        'info',
+      )
+      return
+    }
+
+    this.stopGameAnalysis()
+
+    let {gameCurrents, gameIndex} = this.state
+    let nodes = [...gameTree.listCurrentNodes(gameCurrents[gameIndex])]
+    let job = {
+      treeId: gameTree.root.id,
+      evaluations: new Map(),
+      done: 0,
+      total: 0,
+      cancel: () => {},
+      flushId: null,
+    }
+
+    this.gameAnalysisJob = job
+
+    let {total, cancel} = syncer.analyzeGame(
+      gameTree,
+      nodes,
+      setting.get('engines.game_analysis_visits'),
+      {
+        onResult: (ids, evaluation) => {
+          job.done++
+          for (let id of ids) job.evaluations.set(id, evaluation)
+
+          if (job.flushId == null) {
+            job.flushId = setTimeout(
+              () => this.flushGameAnalysis(job),
+              gameAnalysisFlushInterval,
+            )
+          }
+        },
+        onEnd: (error) => {
+          if (this.gameAnalysisJob === job) this.stopGameAnalysis()
+          if (error == null) return
+
+          dialog.showMessageBox(
+            t((p) => `${p.engine} has failed to analyze the game.`, {
+              engine: syncer.engine.name,
+            }) + `\n\n${error.message}`,
+            'error',
+          )
+        },
+      },
+    )
+
+    Object.assign(job, {total, cancel})
+    this.setState({gameAnalysis: {done: 0, total}})
+  }
+
+  // Everything that has been evaluated so far is kept
+  stopGameAnalysis() {
+    let job = this.gameAnalysisJob
+    if (job == null) return
+
+    job.cancel()
+    this.flushGameAnalysis(job)
+    this.gameAnalysisJob = null
+    this.window.setProgressBar(-1)
+    this.setState({gameAnalysis: null})
+  }
+
+  // Writes new evaluations into the game tree, without affecting the current
+  // position or adding steps to the history.
+  flushGameAnalysis(job) {
+    clearTimeout(job.flushId)
+    job.flushId = null
+
+    let {gameTrees} = this.state
+    let gameIndex = gameTrees.findIndex((tree) => tree.root.id === job.treeId)
+
+    if (gameIndex < 0) {
+      job.evaluations.clear()
+      if (this.gameAnalysisJob === job) this.stopGameAnalysis()
+      return
+    }
+
+    let round = (x) => (Math.round(x * 100) / 100).toString()
+    let timestamp = Date.now()
+    let evaluations = this.gameEvaluations.get(job.treeId) || new Map()
+
+    let newTree = gameTrees[gameIndex].mutate((draft) => {
+      for (let [id, {winrate, scoreLead}] of job.evaluations) {
+        let properties = {SBKV: [round(winrate)], SBKS: [round(scoreLead)]}
+        evaluations.set(id, {properties, timestamp})
+
+        for (let property in properties) {
+          draft.updateProperty(id, property, properties[property])
+        }
+      }
+    })
+
+    this.gameEvaluations.set(job.treeId, evaluations)
+    job.evaluations.clear()
+
+    let newGameTrees = gameTrees.map((x, i) => (i === gameIndex ? newTree : x))
+    let currentEntry = this.history[this.historyPointer]
+
+    if (
+      currentEntry != null &&
+      helper.shallowEquals(currentEntry.gameTrees, gameTrees)
+    ) {
+      currentEntry.gameTrees = newGameTrees
+    }
+
+    // Visible even if the graph is not
+    if (this.gameAnalysisJob === job) {
+      this.window.setProgressBar(job.done / job.total)
+    }
+
+    this.setState({
+      gameTrees: newGameTrees,
+      ...(this.gameAnalysisJob === job
+        ? {gameAnalysis: {done: job.done, total: job.total}}
+        : {}),
     })
   }
 

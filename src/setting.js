@@ -124,6 +124,7 @@ let defaults = {
     'kata-genmove_analyze',
     'lz-genmove_analyze',
   ],
+  'engines.game_analysis_visits': 100,
   'file.show_reload_warning': true,
   'find.delay': 100,
   'game.default_board_size': 19,

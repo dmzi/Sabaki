@@ -44,6 +44,8 @@ exports.get = function (props = {}) {
     showCommentBox,
     showLeftSidebar,
     engineGameOngoing,
+    canAnalyzeGame,
+    gameAnalysisOngoing,
   } = props
 
   let data = [
@@ -528,6 +530,19 @@ exports.get = function (props = {}) {
               sabaki.startAnalysis(syncerId)
             } else {
               sabaki.stopAnalysis()
+            }
+          },
+        },
+        {
+          label: !gameAnalysisOngoing
+            ? i18n.t('menu.engines', 'Analyze &Whole Game')
+            : i18n.t('menu.engines', 'Stop Analyzing &Whole Game'),
+          enabled: !!canAnalyzeGame || !!gameAnalysisOngoing,
+          click: () => {
+            if (sabaki.state.gameAnalysis == null) {
+              sabaki.startGameAnalysis()
+            } else {
+              sabaki.stopGameAnalysis()
             }
           },
         },

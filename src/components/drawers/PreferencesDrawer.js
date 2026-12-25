@@ -810,6 +810,13 @@ class EnginesTab extends Component {
         this.element.querySelector('.engines-list li:first-child input').focus()
       })
     }
+
+    this.handleVisitsChange = (evt) => {
+      let visits = Math.round(+evt.currentTarget.value)
+
+      if (visits >= 1) setting.set('engines.game_analysis_visits', visits)
+      else evt.currentTarget.value = setting.get('engines.game_analysis_visits')
+    }
   }
 
   render({engines}) {
@@ -830,6 +837,21 @@ class EnginesTab extends Component {
           h(PathInputItem, {
             id: 'gtp.console_log_path',
             chooseDirectory: true,
+          }),
+        ),
+      ),
+      h(
+        'div',
+        {class: 'game-analysis-visits'},
+        h(
+          'label',
+          {},
+          t('Visits per move when analyzing a whole game:'),
+          h('input', {
+            type: 'number',
+            min: 1,
+            value: setting.get('engines.game_analysis_visits'),
+            onChange: this.handleVisitsChange,
           }),
         ),
       ),

@@ -4,6 +4,10 @@
 // Black is always winning. Like the example config of KataGo, win rates are
 // reported from Black's perspective, unless the query overrides it.
 //
+// The more moves have been made in a game to be analyzed, the more Black is
+// winning. It takes `turnDelay` milliseconds to analyze each turn, beginning with
+// the last one.
+//
 // With `human`, it has a human network that wants to play E5 or, if that's not
 // possible, any other move.
 
@@ -22,6 +26,7 @@ function getHumanPolicy({boardXSize, boardYSize, moves}) {
 function createServer({
   mode = 'json',
   human = true,
+  turnDelay = 5,
   frame = (line) => [line],
 } = {}) {
   let received = []
@@ -29,6 +34,7 @@ function createServer({
 
   server.on('connection', (socket) => {
     let timers = {}
+    let openTurns = {}
     let send = (line) => frame(line).forEach((chunk) => socket.send(chunk))
     let sendJSON = (message) => send(JSON.stringify(message))
 
@@ -41,6 +47,37 @@ function createServer({
         clearInterval(timers[query.terminateId])
         delete timers[query.terminateId]
         sendJSON(query)
+
+        // KataGo still answers for all turns it didn't get to
+        for (let turnNumber of openTurns[query.terminateId] || []) {
+          sendJSON({
+            id: query.terminateId,
+            isDuringSearch: false,
+            turnNumber,
+            noResults: true,
+          })
+        }
+        delete openTurns[query.terminateId]
+      } else if (query.analyzeTurns != null) {
+        let {id} = query
+        let turns = (openTurns[id] = [...query.analyzeTurns])
+
+        timers[id] = setInterval(() => {
+          if (turns.length === 0) return clearInterval(timers[id])
+
+          let turnNumber = turns.pop()
+          sendJSON({
+            id,
+            isDuringSearch: false,
+            turnNumber,
+            moveInfos: [],
+            rootInfo: {
+              winrate: 0.5 + turnNumber / 1000,
+              scoreLead: turnNumber / 10,
+              visits: query.maxVisits,
+            },
+          })
+        }, turnDelay)
       } else {
         let {id, moves, initialPlayer, overrideSettings = {}} = query
         let last = moves[moves.length - 1]

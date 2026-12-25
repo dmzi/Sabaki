@@ -427,6 +427,147 @@ describe('AnalysisEngineAdapter (resigning)', () => {
   })
 })
 
+describe('AnalysisEngineAdapter (game analysis)', () => {
+  let segments = [
+    {
+      initialStones: [],
+      initialPlayer: 'B',
+      moves: [
+        ['B', 'E5'],
+        ['W', 'C3'],
+      ],
+      turns: [['root'], ['a', 'comment'], ['b']],
+    },
+    {
+      initialStones: [['B', 'E5']],
+      initialPlayer: 'W',
+      moves: [],
+      turns: [['c']],
+    },
+  ]
+  let game = {komi: 6.5, rules: 'Chinese', boardsize: [9, 9], maxVisits: 100}
+
+  let start = () => {
+    let adapter = createAdapter()
+    let results = []
+    let ends = []
+    let cancel = adapter.adapter.analyzeGame(segments, game, {
+      onResult: (ids, evaluation) => results.push([ids, evaluation]),
+      onEnd: (error) => ends.push(error),
+    })
+    let answerTurn = (queryIndex, turnNumber, message) =>
+      adapter.adapter.receiveMessage({
+        id: adapter.sent[queryIndex].id,
+        isDuringSearch: false,
+        turnNumber,
+        rootInfo: {winrate: turnNumber / 10, scoreLead: turnNumber},
+        ...message,
+      })
+
+    return {...adapter, results, ends, cancel, answerTurn}
+  }
+
+  it('sends one query with low priority per segment', () => {
+    let {sent} = start()
+
+    assert.strictEqual(sent.length, 2)
+    assert.deepStrictEqual(
+      {...sent[0], id: null},
+      {
+        id: null,
+        initialStones: [],
+        initialPlayer: 'B',
+        moves: segments[0].moves,
+        analyzeTurns: [0, 1, 2],
+        rules: 'chinese',
+        komi: 6.5,
+        boardXSize: 9,
+        boardYSize: 9,
+        maxVisits: 100,
+        priority: -10,
+        overrideSettings: {reportAnalysisWinratesAs: 'BLACK'},
+      },
+    )
+    assert.deepStrictEqual(sent[1].analyzeTurns, [0])
+  })
+
+  it('assigns results in any order', () => {
+    let {results, ends, answerTurn} = start()
+
+    answerTurn(0, 2)
+    answerTurn(1, 0)
+    answerTurn(0, 0)
+    assert.deepStrictEqual(ends, [])
+    answerTurn(0, 1)
+
+    assert.deepStrictEqual(results, [
+      [['b'], {winrate: 20, scoreLead: 2}],
+      [['c'], {winrate: 0, scoreLead: 0}],
+      [['root'], {winrate: 0, scoreLead: 0}],
+      [['a', 'comment'], {winrate: 10, scoreLead: 1}],
+    ])
+    assert.deepStrictEqual(ends, [null])
+  })
+
+  it('does not interfere with commands', () => {
+    let {run, sent, answer, results, answerTurn} = start()
+
+    run('boardsize 9', 'kata-analyze B 50')
+    answer({isDuringSearch: true, moveInfos: [moveInfo('E5')]})
+    answerTurn(0, 1)
+    assert.ok(run('name').includes('info move E5'))
+    assert.strictEqual(results.length, 1)
+
+    // Only the live analysis has been interrupted
+    assert.deepStrictEqual(
+      sent.filter((x) => x.action === 'terminate').map((x) => x.terminateId),
+      [sent[2].id],
+    )
+  })
+
+  it('can be cancelled', () => {
+    let {sent, results, ends, cancel, answerTurn} = start()
+
+    answerTurn(1, 0)
+    answerTurn(0, 2)
+    cancel()
+    assert.deepStrictEqual(
+      sent.filter((x) => x.action === 'terminate').map((x) => x.terminateId),
+      [sent[0].id],
+    )
+
+    answerTurn(0, 1, {noResults: true, rootInfo: undefined})
+    answerTurn(0, 0, {noResults: true, rootInfo: undefined})
+    assert.strictEqual(results.length, 2)
+    assert.deepStrictEqual(ends, [])
+  })
+
+  it('skips positions without results', () => {
+    let {results, ends, answerTurn} = start()
+
+    for (let turn of [0, 1, 2]) {
+      answerTurn(0, turn, {noResults: true, rootInfo: undefined})
+    }
+    answerTurn(1, 0)
+    assert.strictEqual(results.length, 1)
+    assert.deepStrictEqual(ends, [null])
+  })
+
+  it('ends on errors and lost connections', () => {
+    let failing = start()
+    failing.adapter.receiveMessage({
+      id: failing.sent[0].id,
+      field: 'komi',
+      error: 'Must be a number',
+    })
+    assert.strictEqual(failing.ends[0].message, 'komi: Must be a number')
+
+    let closing = start()
+    closing.adapter.close()
+    assert.deepStrictEqual(closing.ends, [null])
+  })
+})
+
 describe('parseRules', () => {
   it('understands common SGF values', () => {
     assert.strictEqual(parseRules('Japanese'), 'japanese')

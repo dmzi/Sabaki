@@ -16,6 +16,15 @@ const propertiesMinHeight = setting.get('view.properties_minheight')
 const winrateGraphMinHeight = setting.get('view.winrategraph_minheight')
 const winrateGraphMaxHeight = setting.get('view.winrategraph_maxheight')
 
+// An empty graph is only useful for its button to analyze the whole game
+const isWinrateGraphVisible = ({
+  showWinrateGraph,
+  winrateData,
+  gameAnalysisEngineSyncer,
+}) =>
+  showWinrateGraph &&
+  (gameAnalysisEngineSyncer != null || winrateData.some((x) => x != null))
+
 export default class Sidebar extends Component {
   constructor(props) {
     super(props)
@@ -117,6 +126,9 @@ export default class Sidebar extends Component {
 
       winrateData,
       scoreLeadData,
+
+      gameAnalysis,
+      gameAnalysisEngineSyncer,
     },
     {winrateGraphHeight, sidebarSplit},
   ) {
@@ -126,7 +138,12 @@ export default class Sidebar extends Component {
       1,
     )
     let level = gameTree.getLevel(treePosition)
-    showWinrateGraph = showWinrateGraph && winrateData.some((x) => x != null)
+    let canAnalyzeGame = gameAnalysisEngineSyncer != null
+    showWinrateGraph = isWinrateGraphVisible({
+      showWinrateGraph,
+      winrateData,
+      gameAnalysisEngineSyncer,
+    })
 
     return h(
       'section',
@@ -146,6 +163,8 @@ export default class Sidebar extends Component {
           data: analysisType === 'winrate' ? winrateData : scoreLeadData,
           analysisType,
           currentIndex: level,
+          canAnalyzeGame,
+          gameAnalysis,
           onCurrentIndexChange: this.handleWinrateGraphChange,
         }),
 
@@ -235,8 +254,6 @@ export default class Sidebar extends Component {
   }
 }
 
-Sidebar.getDerivedStateFromProps = function ({showWinrateGraph, winrateData}) {
-  return {
-    showWinrateGraph: showWinrateGraph && winrateData.some((x) => x != null),
-  }
+Sidebar.getDerivedStateFromProps = function (props) {
+  return {showWinrateGraph: isWinrateGraphVisible(props)}
 }

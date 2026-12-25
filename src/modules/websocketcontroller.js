@@ -96,6 +96,11 @@ export default class WebSocketController extends EventEmitter {
     }
   }
 
+  // Only available in JSON mode, see `AnalysisEngineAdapter`
+  analyzeGame(...args) {
+    return this._connection.adapter.analyzeGame(...args)
+  }
+
   start() {
     if (this.process != null) return
 
@@ -268,6 +273,8 @@ export default class WebSocketController extends EventEmitter {
       connection.adapter.setGameRules(this._gameRules)
     }
 
+    this.emit('mode-changed')
+
     let lines = connection.pendingInput
     connection.pendingInput = []
     this._receiveInput(connection, lines.join('\n'))
@@ -289,6 +296,7 @@ export default class WebSocketController extends EventEmitter {
     output.destroy()
     socket.close()
 
+    this.emit('mode-changed')
     this.emit('stopped', {code: null, signal: null, error})
   }
 }

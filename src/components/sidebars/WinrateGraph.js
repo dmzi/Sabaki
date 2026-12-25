@@ -2,7 +2,7 @@ import {h, Component} from 'preact'
 import classNames from 'classnames'
 import i18n from '../../i18n.js'
 import sabaki from '../../modules/sabaki.js'
-import {noop} from '../../modules/helper.js'
+import {noop, shallowEquals} from '../../modules/helper.js'
 
 const t = i18n.context('WinrateGraph')
 const setting = {
@@ -28,7 +28,15 @@ const transformAnalysisValue = (value, analysisType, dataMax) => {
 
 class WinrateStrip extends Component {
   render() {
-    let {player, winrate, change, analysisType, blunderThreshold} = this.props
+    let {
+      player,
+      winrate,
+      change,
+      analysisType,
+      blunderThreshold,
+      canAnalyzeGame,
+      gameAnalysis,
+    } = this.props
 
     return h(
       'section',
@@ -64,6 +72,26 @@ class WinrateStrip extends Component {
           change == null ? '–' : i18n.formatNumber(Math.abs(change)),
         ),
       ),
+
+      canAnalyzeGame &&
+        gameAnalysis == null &&
+        h(
+          'a',
+          {
+            class: 'analyze-game',
+            href: '#',
+            title: t('Analyze Whole Game'),
+            onClick: (evt) => {
+              evt.preventDefault()
+              sabaki.startGameAnalysis()
+            },
+          },
+          h('img', {
+            src: './node_modules/@primer/octicons/build/svg/pulse-16.svg',
+            alt: t('Analyze Whole Game'),
+            height: 14,
+          }),
+        ),
     )
   }
 }
@@ -89,14 +117,25 @@ export default class WinrateGraph extends Component {
   }
 
   shouldComponentUpdate(
-    {lastPlayer, width, currentIndex, data, analysisType},
+    {
+      lastPlayer,
+      width,
+      currentIndex,
+      data,
+      analysisType,
+      canAnalyzeGame,
+      gameAnalysis,
+    },
     {invert},
   ) {
     return (
       lastPlayer !== this.props.lastPlayer ||
       width !== this.props.width ||
       currentIndex !== this.props.currentIndex ||
-      data[currentIndex] !== this.props.data[currentIndex] ||
+      canAnalyzeGame !== this.props.canAnalyzeGame ||
+      gameAnalysis !== this.props.gameAnalysis ||
+      // Game analysis changes values at arbitrary positions
+      !shallowEquals(data, this.props.data) ||
       // Without this, toggling the metric while data[currentIndex] is equal
       // across metrics (e.g. null at an unanalysed node) skips the re-render and
       // the whole curve never switches.
@@ -126,7 +165,15 @@ export default class WinrateGraph extends Component {
   }
 
   render() {
-    let {lastPlayer, width, currentIndex, data, analysisType} = this.props
+    let {
+      lastPlayer,
+      width,
+      currentIndex,
+      data,
+      analysisType,
+      canAnalyzeGame,
+      gameAnalysis,
+    } = this.props
     let {invert} = this.state
     let blunderThreshold =
       analysisType === 'winrate'
@@ -200,6 +247,8 @@ export default class WinrateGraph extends Component {
         change: lastPlayer > 0 ? blackWinrateDiff : whiteWinrateDiff,
         analysisType,
         blunderThreshold,
+        canAnalyzeGame,
+        gameAnalysis,
       }),
 
       h(
@@ -424,6 +473,35 @@ export default class WinrateGraph extends Component {
             },
           }),
       ),
+
+      gameAnalysis != null &&
+        h(
+          'section',
+          {class: 'game-analysis'},
+          h(
+            'span',
+            {},
+            `${i18n.formatNumber(gameAnalysis.done)} / ${i18n.formatNumber(
+              gameAnalysis.total,
+            )}`,
+          ),
+          h(
+            'a',
+            {
+              href: '#',
+              title: t('Stop Analyzing Whole Game'),
+              onClick: (evt) => {
+                evt.preventDefault()
+                sabaki.stopGameAnalysis()
+              },
+            },
+            h('img', {
+              src: './node_modules/@primer/octicons/build/svg/x-16.svg',
+              alt: t('Stop'),
+              height: 14,
+            }),
+          ),
+        ),
     )
   }
 }
