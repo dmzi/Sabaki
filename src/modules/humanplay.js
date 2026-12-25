@@ -74,11 +74,44 @@ export function pickHumanMove(humanPolicy, [width, height], random) {
   ])
 }
 
-// The defaults of KataGo's GTP configs for full strength and human-like play
+// The defaults of KataGo's GTP configs for full strength and human-like play. In
+// the latter case, KataGo would already resign after 0.4 moves per point, which
+// is too early for many games that humans would still play on.
 export function getResignSettings(human) {
   return human
-    ? {winrate: 0.005, turns: 20, scoreDifference: 40, movesPerArea: 0.4}
+    ? {winrate: 0.005, turns: 20, scoreDifference: 40, movesPerArea: 0.55}
     : {winrate: 0.05, turns: 3, scoreDifference: 0, movesPerArea: 0}
+}
+
+// The names and ranges of KataGo's GTP config for the settings above. KataGo
+// measures the winrate from -1 (certain loss) to 1.
+const resignParams = {
+  resignThreshold: {
+    key: 'winrate',
+    min: -1,
+    max: 0,
+    convert: (x) => (x + 1) / 2,
+  },
+  resignConsecTurns: {key: 'turns', min: 1, max: 100, integer: true},
+  resignMinScoreDifference: {key: 'scoreDifference', min: 0, max: 1000},
+  resignMinMovesPerBoardArea: {key: 'movesPerArea', min: 0, max: 1},
+}
+
+// Returns the resign settings a parameter stands for, or null if it's not about
+// resigning.
+export function parseResignParam(name, value) {
+  if (!Object.hasOwn(resignParams, name)) return null
+
+  let {key, min, max, integer = false, convert = (x) => x} = resignParams[name]
+  let x = value.trim() === '' ? NaN : +value
+
+  if (!(x >= min && x <= max) || (integer && !Number.isInteger(x))) {
+    throw new Error(
+      `${name} must be ${integer ? 'an integer' : 'a number'} from ${min} to ${max}`,
+    )
+  }
+
+  return {[key]: convert(x)}
 }
 
 // Decides like KataGo does in GTP mode whether to resign. `hopelessTurns` is the

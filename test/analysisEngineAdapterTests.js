@@ -417,6 +417,27 @@ describe('AnalysisEngineAdapter (resigning)', () => {
     assert.ok(!('allowResignation' in adapter.sent[0].overrideSettings))
   })
 
+  it('can be adjusted', () => {
+    let adapter = createAdapter()
+
+    adapter.run(
+      'kata-set-param resignConsecTurns 2',
+      'kata-set-param resignMinMovesPerBoardArea 0.02',
+    )
+    assert.ok(
+      adapter.run('kata-set-param resignThreshold 5').startsWith('? resign'),
+    )
+
+    // On this board, seven moves have to be played first
+    assert.deepStrictEqual(playHopeless(adapter, 4), [
+      'E5',
+      'E5',
+      'E5',
+      'resign',
+    ])
+    assert.ok(!JSON.stringify(adapter.sent).includes('resign'))
+  })
+
   it('does not give up early in a handicap game', () => {
     let adapter = createAdapter()
 

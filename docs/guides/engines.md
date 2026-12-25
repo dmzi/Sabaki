@@ -73,7 +73,8 @@ For the analysis engine, Sabaki translates between GTP and JSON. Keep in mind:
   Chinese rules as a fallback. An initial command such as
   `kata-set-rules japanese` takes precedence over them.
 - KataGo resigns when it has been hopelessly behind for several turns, like in
-  GTP mode. Turn this off with `kata-set-param allowResignation false`.
+  GTP mode. Turn this off with `kata-set-param allowResignation false`, or
+  adjust it as described below.
 
 ### Analyzing a whole game
 
@@ -98,6 +99,19 @@ The strength is stored as an initial command, e.g.
 `kata-set-param humanSLProfile rank_5k`. By editing the command, you can choose
 other profiles KataGo knows, such as `preaz_5k` for openings as played before
 AlphaZero.
+
+KataGo resigns when all of these conditions are met. Change them with initial
+commands, e.g. `kata-set-param resignMinMovesPerBoardArea 0.7`:
+
+| Parameter                    | Condition                                           | Human-like | Full strength |
+| ---------------------------- | --------------------------------------------------- | ---------- | ------------- |
+| `resignThreshold`            | Expected result, from -1 (certain loss) to 0 (even) | -0.99      | -0.9          |
+| `resignConsecTurns`          | Number of its own turns in a row below that         | 20         | 3             |
+| `resignMinScoreDifference`   | Points behind                                       | 40         | 0             |
+| `resignMinMovesPerBoardArea` | Moves played per point of the board, from 0 to 1    | 0.55       | 0             |
+
+A threshold of -0.99 is a winrate of 0.5%, and -0.9 one of 5%. On a 19x19 board,
+0.55 moves per point means that KataGo resigns at move 199 at the earliest.
 
 In GTP mode, KataGo needs a config like `gtp_human5k_example.cfg` instead.
 There, the profile alone has no effect.

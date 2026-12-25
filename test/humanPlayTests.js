@@ -5,6 +5,7 @@ import {
   getResignSettings,
   humanProfiles,
   isHumanProfile,
+  parseResignParam,
   pickHumanMove,
   setHumanProfile,
   shouldResign,
@@ -92,12 +93,45 @@ describe('pickHumanMove', () => {
   })
 })
 
+describe('parseResignParam', () => {
+  it('understands the parameters of KataGo', () => {
+    let {winrate} = parseResignParam('resignThreshold', '-0.9')
+    assert.ok(Math.abs(winrate - 0.05) < 1e-9)
+    assert.deepStrictEqual(parseResignParam('resignConsecTurns', '5'), {
+      turns: 5,
+    })
+    assert.deepStrictEqual(parseResignParam('resignMinScoreDifference', '0'), {
+      scoreDifference: 0,
+    })
+    assert.deepStrictEqual(
+      parseResignParam('resignMinMovesPerBoardArea', '0.7'),
+      {movesPerArea: 0.7},
+    )
+    assert.strictEqual(parseResignParam('maxVisits', '5'), null)
+    assert.strictEqual(parseResignParam('toString', '5'), null)
+  })
+
+  it('rejects invalid values', () => {
+    for (let [name, value] of [
+      ['resignThreshold', '0.5'],
+      ['resignConsecTurns', '2.5'],
+      ['resignConsecTurns', '0'],
+      ['resignMinScoreDifference', '-1'],
+      ['resignMinMovesPerBoardArea', '55'],
+      ['resignMinMovesPerBoardArea', 'abc'],
+      ['resignMinMovesPerBoardArea', ''],
+    ]) {
+      assert.throws(() => parseResignParam(name, value), /must be/)
+    }
+  })
+})
+
 describe('shouldResign', () => {
   let position = {
     color: 'B',
     hopelessTurns: 20,
     scoreLead: -40,
-    moveCount: 145,
+    moveCount: 198,
     boardsize: [19, 19],
     handicap: 0,
     komi: 6.5,
@@ -111,7 +145,7 @@ describe('shouldResign', () => {
     assert.ok(resigns({}))
     assert.ok(!resigns({hopelessTurns: 19}))
     assert.ok(!resigns({scoreLead: -39.9}))
-    assert.ok(!resigns({moveCount: 143}))
+    assert.ok(!resigns({moveCount: 197}))
   })
 
   it('expects White to be behind in handicap games', () => {

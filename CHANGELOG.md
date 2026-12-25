@@ -11,7 +11,7 @@ All notable changes to this project will be documented in this file.
   supported.
 - KataGo can play like a human between 20 kyu and 9 dan, if its analysis engine
   is used through a WebSocket and has loaded the human network. It also resigns
-  hopeless games now.
+  hopeless games now, under adjustable conditions.
 - Evaluate every position of a game at once with _Engines_ > _Analyze Whole
   Game_ or the new button at the winrate graph. This requires a WebSocket
   connection to KataGo's analysis engine.

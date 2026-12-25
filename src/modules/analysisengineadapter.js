@@ -17,6 +17,7 @@ import {v4 as uuid} from 'uuid'
 import {
   getResignSettings,
   isHumanProfile,
+  parseResignParam,
   pickHumanMove,
   shouldResign,
 } from './humanplay.js'
@@ -95,6 +96,7 @@ export default class AnalysisEngineAdapter {
     this._humanProfile = null
     this._humanProfileError = null
     this._allowResignation = true
+    this._resignSettings = {}
     this._evaluations = []
     this._endGameAnalysis = null
     this._rules = null
@@ -405,6 +407,12 @@ export default class AnalysisEngineAdapter {
       return ''
     }
 
+    let resignSettings = parseResignParam(name, value)
+    if (resignSettings != null) {
+      Object.assign(this._resignSettings, resignSettings)
+      return ''
+    }
+
     if (name == null || value === '') {
       throw new Error('expected a parameter and a value')
     } else if (genmoveLimits.includes(name) && !(+value > 0)) {
@@ -586,7 +594,7 @@ export default class AnalysisEngineAdapter {
     if (rootInfo == null || rootInfo.winrate == null) return false
 
     let {color, human} = this._query
-    let settings = getResignSettings(human)
+    let settings = {...getResignSettings(human), ...this._resignSettings}
 
     // Remember our evaluations along with the moves that led to them. This way,
     // they are still valid after the same position has been set up again, but
