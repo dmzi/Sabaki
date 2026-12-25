@@ -13,12 +13,17 @@ const {
 
 test.describe('GTP Engine Integration Tests', () => {
   test('attach and start engine', async ({page}) => {
-    const syncerInfo = await page.evaluate((ePath) => {
-      const syncers = window.__sabaki.attachEngines([
-        {name: 'ResignEngine', path: process.execPath, args: ePath},
-      ])
-      return syncers.map((s) => ({id: s.id, name: s.engine.name}))
-    }, enginePath)
+    // Inside the page, process.execPath would be Electron instead of Node, which
+    // may crash right after starting, depending on the sandbox of the system.
+    const syncerInfo = await page.evaluate(
+      ([path, args]) => {
+        const syncers = window.__sabaki.attachEngines([
+          {name: 'ResignEngine', path, args},
+        ])
+        return syncers.map((s) => ({id: s.id, name: s.engine.name}))
+      },
+      [process.execPath, enginePath],
+    )
 
     expect(syncerInfo).toHaveLength(1)
     expect(syncerInfo[0].name).toBe('ResignEngine')
@@ -29,13 +34,14 @@ test.describe('GTP Engine Integration Tests', () => {
     })
     expect(attached).toContain(syncerInfo[0].id)
 
-    // Wait for engine to be started (process is running)
+    // Wait for engine to be started and responding, a process that is about to
+    // crash would be running for a moment as well
     await page.waitForFunction(
       (syncerId) => {
         const syncer = window.__sabaki.state.attachedEngineSyncers.find(
           (s) => s.id === syncerId,
         )
-        return syncer && !syncer._suspended
+        return syncer && !syncer._suspended && syncer.commands.length > 0
       },
       syncerInfo[0].id,
       {timeout: 10000},
