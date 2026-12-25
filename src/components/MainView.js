@@ -81,7 +81,7 @@ export default class MainView extends Component {
       gameInfo,
 
       deadStones,
-      scoringMethod,
+      scoringRules,
       scoreBoard,
       playVariation,
       analysis,
@@ -113,7 +113,6 @@ export default class MainView extends Component {
     let node = gameTree.get(treePosition)
     let board = gametree.getBoard(gameTree, treePosition)
     let komi = +gametree.getRootProperty(gameTree, 'KM', 0)
-    let handicap = +gametree.getRootProperty(gameTree, 'HA', 0)
     let paintMap
 
     if (['scoring', 'estimator'].includes(mode)) {
@@ -216,21 +215,21 @@ export default class MainView extends Component {
         h(ScoringBar, {
           type: 'scoring',
           mode,
-          method: scoringMethod,
+          method: scoringRules.method,
           scoreBoard,
           areaMap,
           komi,
-          handicap,
+          handicap: scoringRules.compensation,
         }),
 
         h(ScoringBar, {
           type: 'estimator',
           mode,
-          method: scoringMethod,
+          method: scoringRules.method,
           scoreBoard,
           areaMap,
           komi,
-          handicap,
+          handicap: scoringRules.compensation,
         }),
 
         h(FindBar, {

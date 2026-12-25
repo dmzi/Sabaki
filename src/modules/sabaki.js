@@ -18,6 +18,7 @@ import * as gametree from './gametree.js'
 import * as gobantransformer from './gobantransformer.js'
 import * as gtplogger from './gtplogger.js'
 import * as helper from './helper.js'
+import {getScoringRules} from './rules.js'
 import * as sound from './sound.js'
 import {getAnalysisValue} from './utils.js'
 
@@ -63,6 +64,7 @@ class Sabaki extends EventEmitter {
 
       selectedTool: 'stone_1',
       scoringMethod: null,
+      scoringMethodOverride: null,
       findText: '',
       findVertex: null,
       deadStones: [],
@@ -269,6 +271,17 @@ class Sabaki extends EventEmitter {
       get showSidebar() {
         return state.showGameGraph || state.showCommentBox
       },
+      get scoringRules() {
+        let {method, compensation} = getScoringRules(
+          gametree.getRootProperty(this.gameTree, 'RU'),
+          +gametree.getRootProperty(this.gameTree, 'HA', 0),
+        )
+
+        return {
+          method: state.scoringMethodOverride || method || state.scoringMethod,
+          compensation,
+        }
+      },
       get gameInfo() {
         return self.getGameInfo()
       },
@@ -357,6 +370,18 @@ class Sabaki extends EventEmitter {
     }
   }
 
+  // The rules of the game determine how to count. Choosing something else is only
+  // temporary then, but remembered for games without known rules.
+  setScoringMethod(method) {
+    let {gameTree} = this.inferredState
+    let {method: gameMethod} = getScoringRules(
+      gametree.getRootProperty(gameTree, 'RU'),
+    )
+
+    if (gameMethod == null) setting.set('scoring.method', method)
+    else this.setState({scoringMethodOverride: method})
+  }
+
   async waitForRender() {
     return new Promise((resolve) => this.setState({}, resolve))
   }
@@ -366,7 +391,7 @@ class Sabaki extends EventEmitter {
   setMode(mode) {
     if (this.state.mode === mode) return
 
-    this.setState({estimateOverrides: {}})
+    this.setState({estimateOverrides: {}, scoringMethodOverride: null})
 
     let stateChange = {mode}
 
@@ -2653,6 +2678,7 @@ class Sabaki extends EventEmitter {
       )
     }
 
+    this.setState({scoringMethodOverride: null})
     this.setCurrentTreePosition(newTree, this.state.treePosition)
 
     // A running analysis would continue with the old values otherwise

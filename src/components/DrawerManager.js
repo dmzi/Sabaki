@@ -72,7 +72,7 @@ export default class DrawerManager extends Component {
     blackEngineSyncerId,
     whiteEngineSyncerId,
 
-    scoringMethod,
+    scoringRules,
     scoreBoard,
     areaMap,
 
@@ -126,9 +126,9 @@ export default class DrawerManager extends Component {
         estimating: mode === 'estimator',
         areaMap,
         board: scoreBoard,
-        method: scoringMethod,
+        method: scoringRules.method,
         komi: +getRootProperty(gameTree, 'KM', 0),
-        handicap: +getRootProperty(gameTree, 'HA', 0),
+        handicap: scoringRules.compensation,
 
         onSubmitButtonClick: this.handleScoreSubmit,
       }),

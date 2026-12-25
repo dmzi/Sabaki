@@ -2,7 +2,6 @@ import assert from 'assert'
 
 import AnalysisEngineAdapter, {
   maxAnalysisVisits,
-  parseRules,
 } from '../src/modules/analysisengineadapter.js'
 
 function createAdapter(options = {}) {
@@ -565,16 +564,5 @@ describe('AnalysisEngineAdapter (game analysis)', () => {
     let closing = start()
     closing.adapter.close()
     assert.deepStrictEqual(closing.ends, [null])
-  })
-})
-
-describe('parseRules', () => {
-  it('understands common SGF values', () => {
-    assert.strictEqual(parseRules('Japanese'), 'japanese')
-    assert.strictEqual(parseRules('Chinese'), 'chinese')
-    assert.strictEqual(parseRules('AGA'), 'aga')
-    assert.strictEqual(parseRules('NZ'), 'new-zealand')
-    assert.strictEqual(parseRules('GOE'), null)
-    assert.strictEqual(parseRules(null), null)
   })
 })

@@ -20,6 +20,7 @@ import {
   pickHumanMove,
   shouldResign,
 } from './humanplay.js'
+import {parseRules} from './rules.js'
 
 // `kata-analyze` is supposed to run until it is interrupted. A server can
 // outlive a lost connection though, so never ask it to search forever.
@@ -36,20 +37,6 @@ const defaultInterval = 100
 
 // These limit how long to think about a move, but not a continuous analysis.
 const genmoveLimits = ['maxVisits', 'maxPlayouts', 'maxTime']
-
-// Maps free-form SGF `RU` values to the shorthands KataGo knows.
-export function parseRules(text) {
-  let match = [
-    [/japan/i, 'japanese'],
-    [/korea/i, 'korean'],
-    [/chin/i, 'chinese'],
-    [/aga/i, 'aga'],
-    [/^nz|new\s*zealand/i, 'new-zealand'],
-    [/tromp/i, 'tromp-taylor'],
-  ].find(([regex]) => regex.test(text || ''))
-
-  return match == null ? null : match[1]
-}
 
 function parseColor(input = '') {
   return /^(b|black)$/i.test(input)
