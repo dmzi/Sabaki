@@ -578,6 +578,9 @@ class Sabaki extends EventEmitter {
         DT: [dateInfo],
       }
 
+      let rules = setting.get('game.default_rules')
+      if (rules) rootData.RU = [rules]
+
       if (handicapStones.length > 0) {
         Object.assign(rootData, {
           HA: [handicap.toString()],
@@ -2628,7 +2631,8 @@ class Sabaki extends EventEmitter {
   }
 
   setGameInfo(data) {
-    let newTree = gametree.setGameInfo(this.inferredState.gameTree, data)
+    let {gameTree} = this.inferredState
+    let newTree = gametree.setGameInfo(gameTree, data)
 
     if (data.size) {
       setting.set('game.default_board_size', data.size.join(':'))
@@ -2636,6 +2640,10 @@ class Sabaki extends EventEmitter {
 
     if (data.komi && data.komi.toString() !== '') {
       setting.set('game.default_komi', isNaN(data.komi) ? 0 : +data.komi)
+    }
+
+    if (data.rules) {
+      setting.set('game.default_rules', data.rules)
     }
 
     if (data.handicap && data.handicap.toString() !== '') {
@@ -2646,6 +2654,18 @@ class Sabaki extends EventEmitter {
     }
 
     this.setCurrentTreePosition(newTree, this.state.treePosition)
+
+    // A running analysis would continue with the old values otherwise
+    if (
+      !this.state.engineGameOngoing &&
+      ['KM', 'RU'].some(
+        (prop) =>
+          `${gametree.getRootProperty(gameTree, prop)}` !==
+          `${gametree.getRootProperty(newTree, prop)}`,
+      )
+    ) {
+      this.analyzeMove(this.state.treePosition)
+    }
   }
 
   getPlayer(treePosition) {

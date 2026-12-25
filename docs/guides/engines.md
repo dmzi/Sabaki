@@ -69,8 +69,9 @@ For the analysis engine, Sabaki translates between GTP and JSON. Keep in mind:
 - KataGo thinks about a move until it reaches the `maxVisits` set in the config
   of the server. Use the initial commands to override this, e.g.
   `kata-set-param maxVisits 1000`. Other search parameters can be set likewise.
-- The rules are taken from the game information, with Chinese rules as a
-  fallback. You can choose rules explicitly, e.g. `kata-set-rules japanese`.
+- The rules are taken from the game information (_File_ > _Game Info_), with
+  Chinese rules as a fallback. An initial command such as
+  `kata-set-rules japanese` takes precedence over them.
 - KataGo resigns when it has been hopelessly behind for several turns, like in
   GTP mode. Turn this off with `kata-set-param allowResignation false`.
 

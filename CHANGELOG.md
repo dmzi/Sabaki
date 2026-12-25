@@ -15,6 +15,8 @@ All notable changes to this project will be documented in this file.
 - Evaluate every position of a game at once with _Engines_ > _Analyze Whole
   Game_ or the new button at the winrate graph. This requires a WebSocket
   connection to KataGo's analysis engine.
+- The rules of a game can be chosen in the game information. KataGo's analysis
+  engine respects them.
 
 ### Fixed
 

@@ -17,6 +17,16 @@ import Drawer from './Drawer.js'
 const t = i18n.context('InfoDrawer')
 const setting = {get: (key) => window.sabaki.setting.get(key)}
 
+// The names used in SGF files, as far as they are standardized
+const getRulesets = () => [
+  ['Japanese', t('Japanese')],
+  ['Chinese', t('Chinese')],
+  ['Korean', t('Korean')],
+  ['AGA', 'AGA'],
+  ['NZ', t('New Zealand')],
+  ['Tromp-Taylor', 'Tromp-Taylor'],
+]
+
 class InfoDrawerItem extends Component {
   render({title, children}) {
     children = toChildArray(children)
@@ -46,6 +56,7 @@ export default class InfoDrawer extends Component {
       gameComment: null,
       date: null,
       result: null,
+      rules: null,
       komi: null,
       handicap: 0,
       size: [null, null],
@@ -65,6 +76,7 @@ export default class InfoDrawer extends Component {
         'gameComment',
         'date',
         'result',
+        'rules',
         'komi',
       ]
 
@@ -174,6 +186,7 @@ export default class InfoDrawer extends Component {
       'gameComment',
       'komi',
       'result',
+      'rules',
       'handicap',
     ].reduce((acc, key) => {
       acc[key] = ({currentTarget}) => {
@@ -421,11 +434,13 @@ export default class InfoDrawer extends Component {
       gameComment,
       date,
       result,
+      rules,
       komi,
       handicap,
       size,
     },
   ) {
+    let rulesets = getRulesets()
     let emptyTree = gameTree.root.children.length === 0
 
     return h(
@@ -577,6 +592,27 @@ export default class InfoDrawer extends Component {
                   },
                   t('Show'),
                 ),
+          ),
+          h(
+            InfoDrawerItem,
+            {title: t('Rules')},
+            h(
+              'select',
+              {name: 'rules', onChange: this.handleInputChange.rules},
+
+              h('option', {value: '', selected: !rules}, t('Not specified')),
+              // Files may contain anything, which has to be preserved
+              rules &&
+                !rulesets.some(([value]) => value === rules) &&
+                h('option', {value: rules, selected: true}, rules),
+              rulesets.map(([value, text]) =>
+                h(
+                  'option',
+                  {key: value, value, selected: value === rules},
+                  text,
+                ),
+              ),
+            ),
           ),
           h(
             InfoDrawerItem,

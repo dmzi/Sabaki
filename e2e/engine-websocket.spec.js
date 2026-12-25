@@ -66,6 +66,57 @@ test.describe('WebSocket Engines', () => {
     await detachAndWait(page, [syncerId])
   })
 
+  test('uses the rules from the game information', async ({page}) => {
+    await loadSgfStringAndWait(page, '(;GM[1]FF[4]SZ[9]RU[Ing];B[ee])')
+    const [syncerId] = await attach(page)
+    const lastRules = () =>
+      server.received.filter((x) => x.rules != null).pop()?.rules
+    const openInfo = () =>
+      page.evaluate(() => window.__sabaki.openDrawer('info'))
+    const select = page.locator('#info select[name="rules"]')
+    const submit = page.locator('#info button[type="submit"]')
+
+    await page.evaluate((id) => window.__sabaki.startAnalysis(id), syncerId)
+    await expect.poll(lastRules).toBe('chinese')
+
+    // Unknown values are left alone
+    await openInfo()
+    await expect(select).toHaveValue('Ing')
+    await expect(
+      page.locator('#info input[name="size-height"]'),
+    ).toBeInViewport({ratio: 1})
+    await submit.click()
+    expect((await getNode(page)).RU).toEqual(['Ing'])
+
+    // The running analysis adapts to changes
+    await openInfo()
+    await select.selectOption('Japanese')
+    if (process.env.SHOT) {
+      await page.waitForTimeout(800)
+      await page.screenshot({path: process.env.SHOT})
+    }
+    await submit.click()
+    await expect.poll(lastRules).toBe('japanese')
+    expect((await getNode(page)).RU).toEqual(['Japanese'])
+
+    await openInfo()
+    await select.selectOption('')
+    await submit.click()
+    await expect.poll(lastRules).toBe('chinese')
+    expect((await getNode(page)).RU).toBeUndefined()
+
+    // New games start with the last choice, like it's the case for komi
+    await page.evaluate(() =>
+      window.__sabaki.newFile({suppressAskForSave: true}),
+    )
+    await expect
+      .poll(async () => (await getNode(page)).RU)
+      .toEqual(['Japanese'])
+
+    await page.evaluate(() => window.__sabaki.stopAnalysis())
+    await detachAndWait(page, [syncerId])
+  })
+
   test('generates moves', async ({page}) => {
     await loadSgfStringAndWait(page, '(;GM[1]FF[4]SZ[9];B[ee])')
     const [syncerId] = await attach(page)

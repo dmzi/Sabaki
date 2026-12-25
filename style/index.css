@@ -759,7 +759,12 @@ header {
     filter: invert(100%);
 }
 
-#info section {
+#info {
+    bottom: -325px;
+    height: 275px;
+  }
+  #info.show { transform: translateY(-325px); }
+  #info section {
     text-align: center;
     margin-bottom: 20px;
   }
@@ -791,7 +796,7 @@ header {
     width: 40px;
   }
   #info ul {
-    height: 160px;
+    height: 200px;
     column-count: 2;
     -webkit-column-count: 2;
     -moz-column-count: 2;

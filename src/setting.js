@@ -129,6 +129,7 @@ let defaults = {
   'find.delay': 100,
   'game.default_board_size': 19,
   'game.default_komi': 6.5,
+  'game.default_rules': '',
   'game.default_handicap': 0,
   'game.goto_end_after_loading': false,
   'game.navigation_analysis_delay': 500,
