@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
   overtaken by several moves
   ([#1154](https://github.com/SabakiHQ/Sabaki/issues/1154)).
 - The reason is shown when an engine fails to generate a move.
+- Drawers no longer go blank when they are opened right after closing.
 
 ## [Sabaki v0.60.3][v0.60.3] (2026-12-04)
 

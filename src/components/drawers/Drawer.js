@@ -13,14 +13,15 @@ export default class Drawer extends Component {
   componentWillReceiveProps(nextProps) {
     if (nextProps.show) {
       clearTimeout(this.hidecontentId)
+      this.hidecontentId = null
 
       if (this.state.hidecontent) this.setState({hidecontent: false})
-    } else {
-      if (!this.state.hidecontent)
-        this.hidecontentId = setTimeout(
-          () => this.setState({hidecontent: true}),
-          500,
-        )
+    } else if (!this.state.hidecontent && this.hidecontentId == null) {
+      // This is called on every render, but there must be a single timer only
+      this.hidecontentId = setTimeout(() => {
+        this.hidecontentId = null
+        this.setState({hidecontent: true})
+      }, 500)
     }
   }
 
