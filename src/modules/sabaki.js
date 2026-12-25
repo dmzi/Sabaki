@@ -2115,29 +2115,31 @@ class Sabaki extends EventEmitter {
           args: [color],
         })
 
-        if (response == null || response.error) throw new Error()
+        if (response == null || response.error) {
+          throw new Error(response == null ? '' : response.content)
+        }
 
         coord = response.content
       } else {
         let interval = setting.get('board.analysis_interval').toString()
 
-        coord = await new Promise(async (resolve) => {
-          await syncer.queueCommand(
-            {name: commandName, args: [color, interval]},
-            ({line}) => {
-              if (!line.startsWith('play ')) return
-              resolve(line.slice('play '.length))
-            },
-          )
+        let response = await syncer.queueCommand(
+          {name: commandName, args: [color, interval]},
+          ({line}) => {
+            if (!line.startsWith('play ')) return
+            coord = line.slice('play '.length)
+          },
+        )
 
-          resolve()
-        })
+        if (response != null && response.error) {
+          throw new Error(response.content)
+        }
       }
     } catch (err) {
       await dialog.showMessageBox(
         t((p) => `${p.engine} has failed to generate a move.`, {
           engine: syncer.engine.name,
-        }),
+        }) + (err.message ? `\n\n${err.message}` : ''),
         'error',
       )
     }

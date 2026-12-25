@@ -9,12 +9,16 @@ All notable changes to this project will be documented in this file.
 - KataGo can be used on a server through a WebSocket: enter a `ws://` or
   `wss://` URL as engine path. Both its JSON analysis engine and GTP are
   supported.
+- KataGo can play like a human between 20 kyu and 9 dan, if its analysis engine
+  is used through a WebSocket and has loaded the human network. It also resigns
+  hopeless games now.
 
 ### Fixed
 
 - Analysis no longer gets stuck on an old position when a slow engine is
   overtaken by several moves
   ([#1154](https://github.com/SabakiHQ/Sabaki/issues/1154)).
+- The reason is shown when an engine fails to generate a move.
 
 ## [Sabaki v0.60.3][v0.60.3] (2026-12-04)
 

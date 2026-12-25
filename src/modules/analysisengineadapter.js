@@ -14,9 +14,19 @@ import {fromDimensions as newBoard} from '@sabaki/go-board'
 import {Command, Response} from '@sabaki/gtp'
 import {v4 as uuid} from 'uuid'
 
+import {
+  getResignSettings,
+  isHumanProfile,
+  pickHumanMove,
+  shouldResign,
+} from './humanplay.js'
+
 // `kata-analyze` is supposed to run until it is interrupted. A server can
 // outlive a lost connection though, so never ask it to search forever.
 export const maxAnalysisVisits = 100000
+
+// Enough to decide reliably whether to pass, more don't make it play stronger.
+const humanMaxVisits = 100
 
 const defaultRules = 'chinese'
 const defaultInterval = 100
@@ -70,12 +80,14 @@ export default class AnalysisEngineAdapter {
     write,
     log = () => {},
     maxVisits = maxAnalysisVisits,
+    random = Math.random,
   }) {
     this.version = version
     this.send = send
     this.write = write
     this.log = log
     this.maxVisits = maxVisits
+    this.random = random
 
     // A server may be shared, so our ids need to be distinguishable.
     this._idPrefix = `sabaki-${uuid()}`
@@ -89,6 +101,10 @@ export default class AnalysisEngineAdapter {
     this._setup = []
     this._moves = []
     this._params = {}
+    this._humanProfile = null
+    this._humanProfileError = null
+    this._allowResignation = true
+    this._evaluations = []
     this._rules = null
     this._gameRules = null
 
@@ -299,6 +315,15 @@ export default class AnalysisEngineAdapter {
   }
 
   _setParam(name, value) {
+    if (name === 'humanSLProfile') return this._setHumanProfile(value)
+
+    if (name === 'allowResignation') {
+      if (!/^(true|false)$/i.test(value)) throw new Error('expected a boolean')
+
+      this._allowResignation = value.toLowerCase() === 'true'
+      return ''
+    }
+
     if (name == null || value === '') {
       throw new Error('expected a parameter and a value')
     } else if (genmoveLimits.includes(name) && !(+value > 0)) {
@@ -306,6 +331,22 @@ export default class AnalysisEngineAdapter {
     }
 
     this._params[name] = value
+    return ''
+  }
+
+  _getRules() {
+    return this._rules || this._gameRules || defaultRules
+  }
+
+  _setHumanProfile(profile) {
+    this._humanProfile = profile === '' ? null : profile
+    this._humanProfileError =
+      profile === '' || isHumanProfile(profile)
+        ? null
+        : `Unknown human SL network profile: ${profile}`
+
+    if (this._humanProfileError != null)
+      throw new Error(this._humanProfileError)
     return ''
   }
 
@@ -348,18 +389,41 @@ export default class AnalysisEngineAdapter {
   _startQuery({commandId, color, interval = null, generate}) {
     let settings = {...this._params}
     let maxVisits = this.maxVisits
+    let human = generate && this._humanProfile != null
 
     if (generate) {
+      // Better play no move at all than one of the wrong strength
+      if (this._humanProfileError != null) {
+        throw new Error(this._humanProfileError)
+      }
+
       // Without any limit of our own, leave it to the config of the server.
       maxVisits =
         settings.maxVisits != null
           ? Math.round(+settings.maxVisits)
           : settings.maxPlayouts != null || settings.maxTime != null
             ? this.maxVisits
-            : null
+            : human
+              ? humanMaxVisits
+              : null
       delete settings.maxVisits
     } else {
       for (let name of genmoveLimits) delete settings[name]
+
+      // Always evaluate positions neutrally, no matter who we're playing
+      for (let name of Object.keys(settings)) {
+        if (name.startsWith('humanSL')) delete settings[name]
+      }
+    }
+
+    if (human) {
+      settings = {
+        // Unlike KataGo, humans are influenced by the previous moves
+        ignorePreRootHistory: false,
+        rootNumSymmetriesToSample: 2,
+        ...settings,
+        humanSLProfile: this._humanProfile,
+      }
     }
 
     let id = `${this._idPrefix}-${++this._counter}`
@@ -369,6 +433,7 @@ export default class AnalysisEngineAdapter {
       commandId,
       color,
       generate,
+      human,
       analyze: interval != null,
       started: false,
     }
@@ -377,11 +442,12 @@ export default class AnalysisEngineAdapter {
       JSON.stringify({
         id,
         ...this._getPosition(color),
-        rules: this._rules || this._gameRules || defaultRules,
+        rules: this._getRules(),
         komi: this._komi,
         boardXSize: this._boardsize[0],
         boardYSize: this._boardsize[1],
         ...(maxVisits != null ? {maxVisits} : {}),
+        ...(human ? {includePolicy: true} : {}),
         ...(interval != null
           ? {reportDuringSearchEvery: Math.max(interval, 1) / 100}
           : {}),
@@ -394,27 +460,98 @@ export default class AnalysisEngineAdapter {
     )
   }
 
-  _receiveResult({moveInfos, isDuringSearch}) {
+  _receiveResult({moveInfos, rootInfo, humanPolicy, isDuringSearch}) {
     let query = this._query
     let hasMoves = moveInfos != null && moveInfos.length > 0
+    let isFinal = query.generate && !isDuringSearch
+
+    if (isFinal && !hasMoves) return this._fail('no move found')
+    if (query.human && hasMoves && humanPolicy == null) {
+      if (isDuringSearch) this._terminate()
+      return this._fail(
+        'The server has no human network, which is needed to play like a human.',
+      )
+    }
 
     if (query.analyze && hasMoves) {
       this._startResponse()
       this.write(formatMoveInfos(moveInfos) + '\n')
     }
 
-    if (!query.generate || isDuringSearch) return
-    if (!hasMoves) return this._fail('no move found')
+    if (!isFinal) return
 
-    let {move} = moveInfos.reduce((x, y) => (y.order < x.order ? y : x))
+    let move = this._chooseMove({moveInfos, rootInfo, humanPolicy})
 
-    this._moves.push([query.color, move.toUpperCase()])
+    if (move !== 'resign') this._moves.push([query.color, move.toUpperCase()])
     this._query = null
 
     if (query.analyze) this.write(`play ${move}\n\n`)
     else this._respond(query.commandId, move)
 
     this._processQueue()
+  }
+
+  _chooseMove({moveInfos, rootInfo, humanPolicy}) {
+    if (this._shouldResign(rootInfo)) return 'resign'
+
+    let {move} = moveInfos.reduce((x, y) => (y.order < x.order ? y : x))
+
+    return this._query.human && move.toLowerCase() !== 'pass'
+      ? pickHumanMove(humanPolicy, this._boardsize, this.random)
+      : move
+  }
+
+  _shouldResign(rootInfo) {
+    if (rootInfo == null || rootInfo.winrate == null) return false
+
+    let {color, human} = this._query
+    let settings = getResignSettings(human)
+
+    // Remember our evaluations along with the moves that led to them. This way,
+    // they are still valid after the same position has been set up again, but
+    // not in another game or variation.
+
+    let isInHistory = ({setup, moves}) =>
+      setup.join() === this._setup.join() &&
+      moves.length < this._moves.length &&
+      moves.every((move, i) => move.join() === this._moves[i].join())
+
+    this._evaluations = [
+      ...this._evaluations.filter(isInHistory),
+      {
+        setup: this._setup,
+        moves: [...this._moves],
+        color,
+        winrate: rootInfo.winrate,
+      },
+    ]
+
+    let ownEvaluations = this._evaluations.filter((x) => x.color === color)
+    let hopelessTurns =
+      ownEvaluations.length -
+      1 -
+      ownEvaluations.findLastIndex((x) => x.winrate > settings.winrate)
+
+    let firstWhiteMove = this._moves.findIndex(([player]) => player === 'W')
+    let rules = this._getRules()
+
+    return (
+      this._allowResignation &&
+      shouldResign(settings, {
+        color,
+        hopelessTurns,
+        scoreLead: rootInfo.scoreLead,
+        moveCount: this._moves.length,
+        boardsize: this._boardsize,
+        handicap:
+          this._setup.length +
+          (firstWhiteMove < 0 ? this._moves.length : firstWhiteMove),
+        komi: this._komi,
+        territoryScoring: /japanese|korean|territory/i.test(
+          JSON.stringify(rules),
+        ),
+      })
+    )
   }
 
   // Opens a response that is going to be streamed. This waits for the first

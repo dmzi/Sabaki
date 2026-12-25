@@ -16,6 +16,11 @@ import {
   isWritableDirectory,
 } from '../../modules/helper.js'
 import {isWebUrl, isWebSocketUrl} from '../../modules/utils.js'
+import {
+  getHumanProfile,
+  humanProfiles,
+  setHumanProfile,
+} from '../../modules/humanplay.js'
 import * as gtplogger from '../../modules/gtplogger.js'
 import Drawer from './Drawer.js'
 
@@ -633,6 +638,19 @@ class EngineItem extends Component {
       onChange({id, name, path, args, commands, [element.name]: element.value})
     }
 
+    this.handleStrengthChange = (evt) => {
+      let {id, name, path, args, commands, onChange = noop} = this.props
+      let profile = evt.currentTarget.value || null
+
+      onChange({
+        id,
+        name,
+        path,
+        args,
+        commands: setHumanProfile(commands, profile),
+      })
+    }
+
     this.handleBrowseButtonClick = async () => {
       let result = await showOpenDialog({
         properties: ['openFile'],
@@ -651,6 +669,12 @@ class EngineItem extends Component {
   }
 
   render({name, path, args, commands}) {
+    let profile = getHumanProfile(commands)
+    let profiles =
+      profile == null || humanProfiles.includes(profile)
+        ? humanProfiles
+        : [profile, ...humanProfiles]
+
     return h(
       'li',
       {},
@@ -725,6 +749,35 @@ class EngineItem extends Component {
           onChange: this.handleChange,
         }),
       ),
+      isWebSocketUrl(path) &&
+        h(
+          'p',
+          {class: 'strength'},
+          h(
+            'label',
+            {
+              title: t(
+                'Playing like a human requires KataGo’s human network on the server',
+              ),
+            },
+            t('Strength:'),
+            ' ',
+
+            h(
+              'select',
+              {onChange: this.handleStrengthChange},
+
+              h('option', {value: '', selected: profile == null}, t('Full')),
+              profiles.map((x) =>
+                h(
+                  'option',
+                  {key: x, value: x, selected: x === profile},
+                  x.replace(/^rank_/, ''),
+                ),
+              ),
+            ),
+          ),
+        ),
     )
   }
 }

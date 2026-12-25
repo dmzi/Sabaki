@@ -3,10 +3,27 @@
 //
 // Black is always winning. Like the example config of KataGo, win rates are
 // reported from Black's perspective, unless the query overrides it.
+//
+// With `human`, it has a human network that wants to play E5 or, if that's not
+// possible, any other move.
 
 const {WebSocketServer} = require('ws')
 
-function createServer({mode = 'json', frame = (line) => [line]} = {}) {
+function getHumanPolicy({boardXSize, boardYSize, moves}) {
+  let policy = Array(boardXSize * boardYSize).fill(0)
+  let isE5Taken = moves.some(([_, vertex]) => vertex === 'E5')
+
+  if (isE5Taken) policy.fill(0.01)
+  policy[(boardYSize - 5) * boardXSize + 4] = isE5Taken ? -1 : 0.9
+
+  return [...policy, 0.1]
+}
+
+function createServer({
+  mode = 'json',
+  human = true,
+  frame = (line) => [line],
+} = {}) {
   let received = []
   let server = new WebSocketServer({port: 0, host: '127.0.0.1'})
 
@@ -37,6 +54,14 @@ function createServer({mode = 'json', frame = (line) => [line]} = {}) {
             id,
             isDuringSearch,
             turnNumber: moves.length,
+            rootInfo: {
+              winrate: flip ? 0.1 : 0.9,
+              scoreLead: flip ? -12.5 : 12.5,
+              visits: 100,
+            },
+            ...(human && query.includePolicy && overrideSettings.humanSLProfile
+              ? {humanPolicy: getHumanPolicy(query)}
+              : {}),
             moveInfos: ['C3', 'G7'].map((move, order) => ({
               move,
               order,
@@ -67,6 +92,8 @@ function createServer({mode = 'json', frame = (line) => [line]} = {}) {
       let responses = {
         name: '= KataGo',
         list_commands: '= name\nlist_commands\nplay',
+        'kata-set-param': '=',
+        'kata-get-param': `= ${human ? '1.0' : '0.0'}`,
       }
 
       for (let x of (responses[name] || '? unknown command').split('\n')) {

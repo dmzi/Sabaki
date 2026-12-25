@@ -79,6 +79,14 @@ export default class WebSocketController extends EventEmitter {
       : this._connection.streamController.commands
   }
 
+  // Either 'json' or 'gtp', or null as long as we don't know it yet
+  get mode() {
+    return this._connection == null ||
+      !['json', 'gtp'].includes(this._connection.mode)
+      ? null
+      : this._connection.mode
+  }
+
   // GTP engines manage their rules themselves, so this only matters for JSON.
   setGameRules(text) {
     this._gameRules = text

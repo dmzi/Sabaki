@@ -11,6 +11,7 @@ import {parseCompressedVertices} from '@sabaki/sgf'
 import i18n from '../i18n.js'
 import {getBoard, getRootProperty} from './gametree.js'
 import {equals} from './helper.js'
+import {getHumanProfile} from './humanplay.js'
 import {parseAnalysis, summarizeAnalysis} from './analysis.js'
 import {isWebSocketUrl} from './utils.js'
 import WebSocketController from './websocketcontroller.js'
@@ -97,13 +98,15 @@ export default class EngineSyncer extends EventEmitter {
                 this.controller.sendCommand(Command.fromString(command)),
               )
           : []),
-      ]).catch(() => {
-        // A dead process is reported by the 'stopped' handler below; a live one
-        // that fails the handshake isn't speaking GTP.
-        if (this.controller.process != null && !this._stopRequested) {
-          this.error = t('The engine did not respond to the GTP handshake.')
-        }
-      })
+      ])
+        .then(() => this._checkHumanProfile())
+        .catch(() => {
+          // A dead process is reported by the 'stopped' handler below; a live one
+          // that fails the handshake isn't speaking GTP.
+          if (this.controller.process != null && !this._stopRequested) {
+            this.error = t('The engine did not respond to the GTP handshake.')
+          }
+        })
     })
 
     this.controller.on('stopped', ({code, signal, error}) => {
@@ -262,6 +265,28 @@ export default class EngineSyncer extends EventEmitter {
     let lastLine = this._stderr.filter((line) => line.trim() !== '').pop()
 
     return lastLine == null ? reason : `${reason}\n\n${lastLine}`
+  }
+
+  // Choosing a human profile is all it takes for an analysis engine, but in GTP
+  // mode KataGo ignores it, unless its config lets the human network pick moves.
+  async _checkHumanProfile() {
+    if (
+      this.controller.mode !== 'gtp' ||
+      getHumanProfile(this.engine.commands) == null
+    ) {
+      return
+    }
+
+    let {error, content} = await this.controller.sendCommand({
+      name: 'kata-get-param',
+      args: ['humanSLChosenMoveProp'],
+    })
+
+    if (error || !(+content > 0)) {
+      this.error = t(
+        'The chosen strength has no effect, because the server runs KataGo in GTP mode without a config for human-like play.',
+      )
+    }
   }
 
   start() {

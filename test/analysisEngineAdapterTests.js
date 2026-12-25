@@ -5,7 +5,7 @@ import AnalysisEngineAdapter, {
   parseRules,
 } from '../src/modules/analysisengineadapter.js'
 
-function createAdapter() {
+function createAdapter(options = {}) {
   let sent = []
   let logs = []
   let output = ''
@@ -14,6 +14,7 @@ function createAdapter() {
     send: (line) => sent.push(JSON.parse(line)),
     write: (text) => (output += text),
     log: (text) => logs.push(text),
+    ...options,
   })
 
   return {
@@ -236,6 +237,193 @@ describe('AnalysisEngineAdapter', () => {
     run('kata-analyze B 50')
     adapter.close()
     assert.strictEqual(sent[1].terminateId, sent[0].id)
+  })
+})
+
+// A human policy for the given board size with weights for certain points,
+// where [0, 0] is the top left corner
+let createPolicy = ([width, height], weights, pass = 0) => {
+  let policy = Array(width * height).fill(-1)
+  for (let [x, y, weight] of weights) policy[y * width + x] = weight
+  return [...policy, pass]
+}
+
+describe('AnalysisEngineAdapter (human-like play)', () => {
+  let createHumanAdapter = (options) => {
+    let result = createAdapter({random: () => 0, ...options})
+    result.run('boardsize 9', 'kata-set-param humanSLProfile rank_5k')
+    return result
+  }
+
+  it('asks for the human policy only when generating moves', () => {
+    let {run, sent, answer} = createHumanAdapter()
+
+    run('genmove B')
+    assert.strictEqual(sent[0].includePolicy, true)
+    assert.strictEqual(sent[0].maxVisits, 100)
+    assert.deepStrictEqual(sent[0].overrideSettings, {
+      ignorePreRootHistory: false,
+      rootNumSymmetriesToSample: 2,
+      humanSLProfile: 'rank_5k',
+      reportAnalysisWinratesAs: 'SIDETOMOVE',
+    })
+
+    answer({
+      isDuringSearch: false,
+      moveInfos: [moveInfo('E5')],
+      humanPolicy: createPolicy([9, 9], [[2, 2, 1]]),
+    })
+    assert.strictEqual(run(), '= C7\n\n')
+
+    run('kata-set-param humanSLCpuctPermanent 2', 'kata-analyze W 50')
+    assert.ok(!('includePolicy' in sent[1]))
+    assert.deepStrictEqual(sent[1].overrideSettings, {
+      reportAnalysisWinratesAs: 'SIDETOMOVE',
+    })
+  })
+
+  it('respects explicit limits', () => {
+    let {run, sent} = createHumanAdapter()
+
+    run('kata-set-param maxVisits 7', 'genmove B')
+    assert.strictEqual(sent[0].maxVisits, 7)
+  })
+
+  it('passes if and only if KataGo would pass', () => {
+    let {run, answer} = createHumanAdapter()
+    let humanPolicy = createPolicy([9, 9], [[0, 0, 0.01]], 0.99)
+
+    run('genmove B')
+    answer({
+      isDuringSearch: false,
+      moveInfos: [moveInfo('E5'), moveInfo('pass', 1)],
+      humanPolicy,
+    })
+    assert.strictEqual(run(), '= A9\n\n')
+
+    run('kata-genmove_analyze W 50')
+    answer({
+      isDuringSearch: false,
+      moveInfos: [moveInfo('pass'), moveInfo('E5', 1)],
+      humanPolicy,
+    })
+    assert.ok(run().endsWith('\nplay pass\n\n'))
+  })
+
+  it('refuses to play without a human network', () => {
+    let {run, sent, answer} = createHumanAdapter()
+
+    run('genmove B')
+    answer({isDuringSearch: false, moveInfos: [moveInfo('E5')]})
+    assert.ok(run().startsWith('? The server has no human network'))
+
+    run('kata-genmove_analyze B 50')
+    answer({isDuringSearch: true, moveInfos: [moveInfo('E5')]})
+    assert.ok(run().startsWith('? The server has no human network'))
+    assert.strictEqual(sent.pop().action, 'terminate')
+  })
+
+  it('refuses to play with an unknown profile', () => {
+    let {run, sent} = createHumanAdapter()
+
+    assert.ok(run('kata-set-param humanSLProfile rank_99k').startsWith('? '))
+    assert.ok(run('genmove B').startsWith('? Unknown human SL network profile'))
+    assert.strictEqual(sent.length, 0)
+
+    run('kata-set-param humanSLProfile', 'genmove B')
+    assert.ok(!('includePolicy' in sent[0]))
+  })
+})
+
+describe('AnalysisEngineAdapter (resigning)', () => {
+  let play = ({run, answer}, color, winrate, scoreLead = -50) => {
+    run(`genmove ${color}`)
+    answer({
+      isDuringSearch: false,
+      moveInfos: [moveInfo('E5')],
+      rootInfo: {winrate, scoreLead},
+    })
+    return run().slice(2).trim()
+  }
+
+  // Lets White play n moves in a hopeless position
+  let playHopeless = (adapter, n) =>
+    [...Array(n)].map(() => {
+      adapter.run('play B A1')
+      return play(adapter, 'W', 0.01)
+    })
+
+  it('resigns after three hopeless turns in a row', () => {
+    let adapter = createAdapter()
+
+    assert.deepStrictEqual(playHopeless(adapter, 2), ['E5', 'E5'])
+    adapter.run('play B A1')
+    assert.strictEqual(play(adapter, 'W', 0.06), 'E5')
+    assert.deepStrictEqual(playHopeless(adapter, 3), ['E5', 'E5', 'resign'])
+
+    // Resigning is not a move
+    adapter.run('kata-analyze W 50')
+    assert.strictEqual(adapter.sent.pop().moves.length, 11)
+  })
+
+  it('resigns in response to kata-genmove_analyze', () => {
+    let adapter = createAdapter()
+
+    playHopeless(adapter, 2)
+    adapter.run('play B A1', 'kata-genmove_analyze W 50')
+    adapter.answer({
+      isDuringSearch: false,
+      moveInfos: [moveInfo('E5')],
+      rootInfo: {winrate: 0.01, scoreLead: -50},
+    })
+    assert.ok(adapter.run().endsWith('\nplay resign\n\n'))
+  })
+
+  it('keeps counting when the position is set up again', () => {
+    let adapter = createAdapter()
+
+    playHopeless(adapter, 2)
+    adapter.run('undo', 'undo', 'play B A1', 'play W E5')
+    adapter.run('clear_board')
+    adapter.run('play B A1', 'play W E5', 'play B A1', 'play W E5')
+
+    assert.deepStrictEqual(playHopeless(adapter, 1), ['resign'])
+  })
+
+  it('starts over in another game or variation', () => {
+    let adapter = createAdapter()
+
+    playHopeless(adapter, 2)
+    adapter.run('clear_board', 'play B C3', 'play W E5', 'play B A1')
+    adapter.run('play W E5')
+
+    assert.deepStrictEqual(playHopeless(adapter, 3), ['E5', 'E5', 'resign'])
+  })
+
+  it('counts both players separately', () => {
+    let adapter = createAdapter()
+    let moves = [...Array(3)].flatMap(() => [
+      play(adapter, 'B', 0.99, 50),
+      play(adapter, 'W', 0.01),
+    ])
+
+    assert.deepStrictEqual(moves, ['E5', 'E5', 'E5', 'E5', 'E5', 'resign'])
+  })
+
+  it('can be turned off', () => {
+    let adapter = createAdapter()
+
+    adapter.run('kata-set-param allowResignation false')
+    assert.ok(!playHopeless(adapter, 5).includes('resign'))
+    assert.ok(!('allowResignation' in adapter.sent[0].overrideSettings))
+  })
+
+  it('does not give up early in a handicap game', () => {
+    let adapter = createAdapter()
+
+    adapter.run('komi 0.5', 'set_free_handicap D4 Q16 D16 Q4')
+    let moves = playHopeless(adapter, 5)
+    assert.ok(!moves.includes('resign'))
   })
 })
 

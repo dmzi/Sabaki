@@ -71,7 +71,24 @@ For the analysis engine, Sabaki translates between GTP and JSON. Keep in mind:
   `kata-set-param maxVisits 1000`. Other search parameters can be set likewise.
 - The rules are taken from the game information, with Chinese rules as a
   fallback. You can choose rules explicitly, e.g. `kata-set-rules japanese`.
-- KataGo never resigns in this mode.
+- KataGo resigns when it has been hopelessly behind for several turns, like in
+  GTP mode. Turn this off with `kata-set-param allowResignation false`.
+
+### Playing against a human-like opponent
+
+If the server has loaded KataGo's
+[human network](https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md#human-sl-analysis-guide)
+(`-human-model`), choose a strength between 20 kyu and 9 dan in the engine
+settings and attach the engine again. It will then play, pass, and resign like a
+human of this rank. Analysis is not affected and always uses the full strength.
+
+The strength is stored as an initial command, e.g.
+`kata-set-param humanSLProfile rank_5k`. By editing the command, you can choose
+other profiles KataGo knows, such as `preaz_5k` for openings as played before
+AlphaZero.
+
+In GTP mode, KataGo needs a config like `gtp_human5k_example.cfg` instead.
+There, the profile alone has no effect.
 
 `ws://` connections are neither encrypted nor authenticated. Only use them in a
 network you trust, such as a VPN.
